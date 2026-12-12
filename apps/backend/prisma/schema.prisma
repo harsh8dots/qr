@@ -1,0 +1,192 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+  HYBRID
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  BUSINESS
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELED
+}
+
+enum QrMode {
+  DYNAMIC
+  STATIC
+}
+
+enum QrType {
+  URL
+  TEXT
+  PHONE
+  EMAIL
+  WHATSAPP
+  WIFI
+  LOCATION
+  VCARD
+  SOCIAL
+  PDF
+}
+
+enum QrStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model User {
+  id            String        @id @default(uuid()) @db.Uuid
+  email         String        @unique @db.VarChar(255)
+  passwordHash  String?       @map("password_hash") @db.VarChar(255)
+  googleId      String?       @unique @map("google_id") @db.VarChar(255)
+  authProvider  AuthProvider  @default(LOCAL) @map("auth_provider")
+  fullName      String        @map("full_name") @db.VarChar(120)
+  avatarUrl     String?       @map("avatar_url") @db.Text
+  role          UserRole      @default(USER)
+  isActive      Boolean       @default(true) @map("is_active")
+  emailVerified Boolean       @default(false) @map("email_verified")
+  lastLoginAt   DateTime?     @map("last_login_at") @db.Timestamptz(6)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  subscriptions       Subscription[]
+  qrCodes             QrCode[]
+  createdDestinations QrDestination[] @relation("DestinationAuthor")
+  refreshTokens       RefreshToken[]
+
+  @@map("users")
+}
+
+model Subscription {
+  id                     String             @id @default(uuid()) @db.Uuid
+  userId                 String             @map("user_id") @db.Uuid
+  planTier               PlanTier           @default(FREE) @map("plan_tier")
+  status                 SubscriptionStatus @default(ACTIVE)
+  maxDynamicQrs          Int                @default(25) @map("max_dynamic_qrs")
+  maxMonthlyScans        Int                @default(10000) @map("max_monthly_scans")
+  currentPeriodStart     DateTime           @default(now()) @map("current_period_start") @db.Timestamptz(6)
+  currentPeriodEnd       DateTime           @map("current_period_end") @db.Timestamptz(6)
+  externalCustomerId     String?            @map("external_customer_id") @db.VarChar(255)
+  externalSubscriptionId String?            @map("external_subscription_id") @db.VarChar(255)
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status], map: "idx_subscriptions_user_status")
+  @@map("subscriptions")
+}
+
+model QrCode {
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               String    @map("user_id") @db.Uuid
+  shortCode            String    @unique @map("short_code") @db.VarChar(16)
+  qrMode               QrMode    @map("qr_mode")
+  qrType               QrType    @map("qr_type")
+  title                String    @db.VarChar(160)
+  description          String?   @db.Text
+  encodedPayload       String    @map("encoded_payload") @db.Text
+  staticStructuredData Json?     @map("static_structured_data")
+  currentDestinationId String?   @unique @map("current_destination_id") @db.Uuid
+  status               QrStatus  @default(ACTIVE)
+  designConfig         Json      @map("design_config")
+  logoUrl              String?   @map("logo_url") @db.Text
+  logoStorageKey       String?   @map("logo_storage_key") @db.Text
+  totalScans           BigInt    @default(0) @map("total_scans")
+  lastScannedAt        DateTime? @map("last_scanned_at") @db.Timestamptz(6)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentDestination QrDestination?  @relation("CurrentDestination", fields: [currentDestinationId], references: [id], onDelete: SetNull)
+  destinations       QrDestination[] @relation("QrCodeDestinations")
+  scanLogs           QrScanLog[]
+
+  @@index([userId, createdAt(sort: Desc)], map: "idx_qr_codes_user_created")
+  @@index([userId, status, qrType], map: "idx_qr_codes_user_status_type")
+  @@map("qr_codes")
+}
+
+model QrDestination {
+  id             String   @id @default(uuid()) @db.Uuid
+  qrCodeId       String   @map("qr_code_id") @db.Uuid
+  version        Int
+  destinationUrl String   @map("destination_url") @db.Text
+  payloadData    Json?    @map("payload_data")
+  isActive       Boolean  @default(true) @map("is_active")
+  changeNote     String?  @map("change_note") @db.VarChar(255)
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  qrCode       QrCode      @relation("QrCodeDestinations", fields: [qrCodeId], references: [id], onDelete: Cascade)
+  activeForQr  QrCode?     @relation("CurrentDestination")
+  author       User?       @relation("DestinationAuthor", fields: [createdBy], references: [id], onDelete: SetNull)
+  scanLogs     QrScanLog[]
+
+  @@unique([qrCodeId, version], map: "uq_qr_destinations_qr_version")
+  @@index([qrCodeId, version(sort: Desc)], map: "idx_qr_destinations_qr_version_desc")
+  @@map("qr_destinations")
+}
+
+model QrScanLog {
+  id                     BigInt   @id @default(autoincrement())
+  qrCodeId               String   @map("qr_code_id") @db.Uuid
+  destinationId          String?  @map("destination_id") @db.Uuid
+  destinationUrlSnapshot String   @map("destination_url_snapshot") @db.Text
+  scannedAt              DateTime @default(now()) @map("scanned_at") @db.Timestamptz(6)
+  visitorHash            String   @map("visitor_hash") @db.Char(64)
+  deviceType             String   @default("unknown") @map("device_type") @db.VarChar(32)
+  osName                 String?  @map("os_name") @db.VarChar(64)
+  browserName            String?  @map("browser_name") @db.VarChar(64)
+  countryCode            String?  @map("country_code") @db.Char(2)
+  countryName            String?  @map("country_name") @db.VarChar(100)
+  city                   String?  @map("city") @db.VarChar(120)
+  refererDomain          String?  @map("referer_domain") @db.VarChar(255)
+  isBot                  Boolean  @default(false) @map("is_bot")
+
+  qrCode      QrCode         @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+  destination QrDestination? @relation(fields: [destinationId], references: [id], onDelete: SetNull)
+
+  @@index([qrCodeId, scannedAt(sort: Desc)], map: "idx_scan_logs_qr_scanned_at")
+  @@index([qrCodeId, visitorHash], map: "idx_scan_logs_qr_visitor")
+  @@index([qrCodeId, countryName], map: "idx_scan_logs_qr_country")
+  @@index([qrCodeId, deviceType], map: "idx_scan_logs_qr_device")
+  @@index([qrCodeId, browserName], map: "idx_scan_logs_qr_browser")
+  @@map("qr_scan_logs")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  userAgent String?   @map("user_agent") @db.VarChar(255)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_refresh_tokens_user")
+  @@index([expiresAt], map: "idx_refresh_tokens_expires")
+  @@map("refresh_tokens")
+}

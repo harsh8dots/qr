@@ -1,0 +1,17 @@
+{
+  "name": "dynamic-qr-platform",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:shared": "npm --workspace=@qr-platform/shared run build",
+    "dev:backend": "npm --workspace=@qr-platform/backend run dev",
+    "dev:frontend": "npm --workspace=@qr-platform/frontend run dev",
+    "build": "npm run build:shared && npm --workspace=@qr-platform/backend run build && npm --workspace=@qr-platform/frontend run build",
+    "test": "npm --workspace=@qr-platform/shared test && npm --workspace=@qr-platform/backend test",
+    "lint": "npm --workspace=@qr-platform/frontend run lint"
+  }
+}
