@@ -7,19 +7,23 @@ import type { UrlValidationOptions } from '@qr-platform/shared';
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
+const isProdEnv = process.env.NODE_ENV === 'production';
+const defaultFrontendUrl = isProdEnv ? 'https://easeqr.netlify.app' : 'http://localhost:3000';
+const defaultBackendUrl = isProdEnv ? 'https://qr-djcp.onrender.com' : 'http://localhost:4000';
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   FRONTEND_URL: z
     .string()
     .url()
-    .default('http://localhost:3000')
+    .default(defaultFrontendUrl)
     .transform((url) => url.replace(/\/+$/, '')),
   CORS_ORIGINS: z.string().optional().default(''),
   QR_REDIRECT_BASE_URL: z
     .string()
     .url()
-    .default('http://localhost:4000')
+    .default(defaultBackendUrl)
     .transform((url) => url.replace(/\/+$/, '')),
   DATABASE_URL: z
     .string()
@@ -46,7 +50,11 @@ const envSchema = z.object({
 
   STORAGE_PROVIDER: z.enum(['local', 's3', 'cloudinary']).default('local'),
   LOCAL_UPLOAD_DIR: z.string().default('uploads'),
-  LOCAL_PUBLIC_BASE_URL: z.string().url().default('http://localhost:4000'),
+  LOCAL_PUBLIC_BASE_URL: z
+    .string()
+    .url()
+    .default(defaultBackendUrl)
+    .transform((url) => url.replace(/\/+$/, '')),
 
   AWS_REGION: z.string().default('us-east-1'),
   AWS_ACCESS_KEY_ID: z.string().optional().default(''),
