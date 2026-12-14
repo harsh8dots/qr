@@ -48,6 +48,13 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional().default(''),
   GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
 
+  ADMIN_EMAIL: z.string().optional().default(''),
+  ADMIN_PASSWORD: z.string().optional().default(''),
+
+  RAZORPAY_KEY_ID: z.string().optional().default(''),
+  RAZORPAY_KEY_SECRET: z.string().optional().default(''),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),
+
   STORAGE_PROVIDER: z.enum(['local', 's3', 'cloudinary']).default('local'),
   LOCAL_UPLOAD_DIR: z.string().default('uploads'),
   LOCAL_PUBLIC_BASE_URL: z

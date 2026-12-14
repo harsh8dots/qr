@@ -1,6 +1,7 @@
 import type {
   EmailPayloadData,
   LocationPayloadData,
+  MultilinkPayloadData,
   PdfPayloadData,
   PhonePayloadData,
   QRMode,
@@ -115,8 +116,12 @@ export function formatHostedVCardUrl(frontendUrl: string, shortCode: string): st
   return `${frontendUrl.replace(/\/+$/, '')}/v/${shortCode}`;
 }
 
+export function formatHostedContentUrl(frontendUrl: string, shortCode: string): string {
+  return `${frontendUrl.replace(/\/+$/, '')}/q/${shortCode}`;
+}
+
 /**
- * Builds the direct raw string encoded into STATIC QR matrices (offline-scannable).
+ * Builds the direct raw payload string (used for offline Wi-Fi display / optional static export).
  */
 export function buildDirectPayload(qrType: QRType, payload: QRPayloadData): string {
   switch (qrType) {
@@ -140,11 +145,14 @@ export function buildDirectPayload(qrType: QRType, payload: QRPayloadData): stri
       return (payload as SocialPayloadData).url.trim();
     case 'PDF':
       return (payload as PdfPayloadData).url.trim();
+    case 'MULTILINK':
+      return (payload as MultilinkPayloadData).links[0]?.url ?? '';
   }
 }
 
 /**
- * Resolves the target destination URL stored in qr_destinations for DYNAMIC QRs.
+ * Resolves the target destination URL stored in qr_destinations.
+ * All platform QR codes route through /r/:shortCode internally so Static QRs can unlock seamlessly.
  */
 export function buildDynamicDestinationUrl(
   qrType: QRType,
@@ -165,29 +173,32 @@ export function buildDynamicDestinationUrl(
       return buildLocationUrl(payload as LocationPayloadData);
     case 'VCARD':
       return formatHostedVCardUrl(frontendUrl, shortCode);
+    case 'TEXT':
+    case 'WIFI':
+    case 'MULTILINK':
+      return formatHostedContentUrl(frontendUrl, shortCode);
     case 'SOCIAL':
       return new URL((payload as SocialPayloadData).url.trim()).toString();
     case 'PDF':
       return new URL((payload as PdfPayloadData).url.trim()).toString();
-    case 'TEXT':
-    case 'WIFI':
-      throw new Error(`${qrType} is a direct-payload static type and does not support dynamic destination URLs`);
   }
 }
 
 export function getDisplayTargetSummary(
   qrType: QRType,
-  qrMode: QRMode,
+  _qrMode: QRMode,
   payload: QRPayloadData
 ): string {
-  if (qrMode === 'STATIC') {
-    if (qrType === 'WIFI') {
-      const w = payload as WifiPayloadData;
-      return `Wi-Fi: ${w.ssid} (${w.encryption})`;
-    }
-    if (qrType === 'TEXT') {
-      return (payload as TextPayloadData).text;
-    }
+  if (qrType === 'WIFI') {
+    const w = payload as WifiPayloadData;
+    return `Wi-Fi: ${w.ssid} (${w.encryption})`;
+  }
+  if (qrType === 'TEXT') {
+    return (payload as TextPayloadData).text;
+  }
+  if (qrType === 'MULTILINK') {
+    const m = payload as MultilinkPayloadData;
+    return `${m.title} (${m.links.length} links)`;
   }
   return buildDirectPayload(qrType, payload);
 }

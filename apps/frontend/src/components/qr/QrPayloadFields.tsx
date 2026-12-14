@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { FileUp, Loader2, CheckCircle2 } from 'lucide-react';
+import { FileUp, Loader2, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import type { QRType } from '@qr-platform/shared';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -38,6 +38,13 @@ export function getDefaultPayloadForType(type: QRType): Record<string, unknown> 
       return { platform: 'instagram', url: 'https://instagram.com/', handle: '' };
     case 'PDF':
       return { url: '', fileName: '', fileSize: undefined, storageKey: '' };
+    case 'MULTILINK':
+      return {
+        title: '',
+        subtitle: '',
+        themeColor: '#4F46E5',
+        links: [{ label: '', url: 'https://' }],
+      };
   }
 }
 
@@ -49,7 +56,7 @@ interface QrPayloadFieldsProps {
 }
 
 const INPUT_CLASS =
-  'mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-2xs outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20';
+  'mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-2xs outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:placeholder-slate-400';
 
 export function QrPayloadFields({
   qrType,
@@ -105,9 +112,12 @@ export function QrPayloadFields({
 
   const renderError = (key: string) =>
     fieldErrors[key] ? (
-      <p className="mt-1 text-xs font-medium text-rose-600">{fieldErrors[key]}</p>
+      <p className="mt-1 text-xs font-medium text-rose-600 dark:text-rose-400">
+        {fieldErrors[key]}
+      </p>
     ) : null;
 
+  const renderInner = () => {
   switch (qrType) {
     case 'URL':
       return (
@@ -587,19 +597,21 @@ export function QrPayloadFields({
     case 'PDF':
       return (
         <div className="space-y-4">
-          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4">
+          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 dark:border-slate-700 dark:bg-slate-800/40">
             <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
               <div>
-                <p className="text-sm font-semibold text-slate-800">Upload a PDF File</p>
-                <p className="text-xs text-slate-500">
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  Upload a PDF File
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Max 10 MB • Stored securely and linked dynamically
                 </p>
               </div>
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200 transition hover:bg-slate-50">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs ring-1 ring-slate-200 transition hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-700">
                 {uploadingPdf ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                  <Loader2 className="h-4 w-4 animate-spin text-indigo-600 dark:text-indigo-400" />
                 ) : (
-                  <FileUp className="h-4 w-4 text-indigo-600" />
+                  <FileUp className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                 )}
                 {uploadingPdf ? 'Uploading...' : 'Choose PDF'}
                 <input
@@ -613,8 +625,8 @@ export function QrPayloadFields({
             </div>
 
             {value.fileName ? (
-              <div className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <div className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span className="truncate font-medium">{String(value.fileName)}</span>
               </div>
             ) : null}
@@ -637,5 +649,141 @@ export function QrPayloadFields({
           </div>
         </div>
       );
+
+    case 'MULTILINK': {
+      const links = Array.isArray(value.links)
+        ? (value.links as Array<{ label?: string; url?: string; platform?: string }>)
+        : [{ label: '', url: 'https://' }];
+
+      const updateLink = (idx: number, patch: { label?: string; url?: string }) => {
+        const next = links.map((l, i) => (i === idx ? { ...l, ...patch } : l));
+        setField('links', next);
+      };
+
+      const addLink = () => {
+        if (links.length >= 20) return;
+        setField('links', [...links, { label: '', url: 'https://' }]);
+      };
+
+      const removeLink = (idx: number) => {
+        if (links.length <= 1) return;
+        setField(
+          'links',
+          links.filter((_, i) => i !== idx)
+        );
+      };
+
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label htmlFor="field-ml-title" className="block text-sm font-medium text-slate-700">
+                Landing Page Title
+              </label>
+              <input
+                id="field-ml-title"
+                type="text"
+                required
+                value={String(value.title ?? '')}
+                onChange={(e) => setField('title', e.target.value)}
+                placeholder="My Links & Campaigns"
+                className={INPUT_CLASS}
+              />
+              {renderError('title')}
+            </div>
+
+            <div>
+              <label htmlFor="field-ml-color" className="block text-sm font-medium text-slate-700">
+                Accent Color
+              </label>
+              <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-800">
+                <input
+                  id="field-ml-color"
+                  type="color"
+                  value={String(value.themeColor ?? '#4F46E5')}
+                  onChange={(e) => setField('themeColor', e.target.value.toUpperCase())}
+                  className="h-7 w-9 cursor-pointer border-0 bg-transparent p-0"
+                />
+                <span className="font-mono text-xs text-slate-700 dark:text-slate-300">
+                  {String(value.themeColor ?? '#4F46E5')}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="field-ml-sub" className="block text-sm font-medium text-slate-700">
+              Subtitle / Bio (optional)
+            </label>
+            <input
+              id="field-ml-sub"
+              type="text"
+              value={String(value.subtitle ?? '')}
+              onChange={(e) => setField('subtitle', e.target.value)}
+              placeholder="Official store, socials & downloads"
+              className={INPUT_CLASS}
+            />
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                Links ({links.length}/20)
+              </span>
+              <button
+                type="button"
+                onClick={addLink}
+                disabled={links.length >= 20}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 dark:bg-indigo-950/60 dark:text-indigo-300"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Link
+              </button>
+            </div>
+
+            {links.map((link, idx) => (
+              <div
+                key={idx}
+                className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:flex-row sm:items-center dark:border-slate-700 dark:bg-slate-800/40"
+              >
+                <input
+                  type="text"
+                  required
+                  value={String(link.label ?? '')}
+                  onChange={(e) => updateLink(idx, { label: e.target.value })}
+                  placeholder="Button Label (e.g. Shop Online)"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 sm:w-44 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+                <input
+                  type="url"
+                  required
+                  value={String(link.url ?? '')}
+                  onChange={(e) => updateLink(idx, { url: e.target.value })}
+                  placeholder="https://..."
+                  className="w-full flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+                {links.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => removeLink(idx)}
+                    aria-label="Remove link"
+                    className="rounded-lg p-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
+            ))}
+            {renderError('links')}
+          </div>
+        </div>
+      );
+    }
   }
+  };
+
+  return (
+    <div className="dark:[&_label]:text-slate-300 dark:[&_p.text-slate-500]:text-slate-400">
+      {renderInner()}
+    </div>
+  );
 }

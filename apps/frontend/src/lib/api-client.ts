@@ -30,6 +30,10 @@ export function getAccessToken(): string | null {
   return inMemoryAccessToken;
 }
 
+export function hasAccessToken(): boolean {
+  return Boolean(inMemoryAccessToken);
+}
+
 export function registerUnauthorizedHandler(handler: () => void): void {
   onUnauthorizedCallback = handler;
 }
@@ -148,7 +152,7 @@ export const apiClient = {
   },
   async downloadQrAsset(
     qrId: string,
-    format: 'png' | 'svg' | 'pdf',
+    format: 'png' | 'svg' | 'webp' | 'pdf',
     size = 1024,
     fallbackFilename?: string
   ): Promise<void> {
@@ -180,6 +184,47 @@ export const apiClient = {
     const anchor = document.createElement('a');
     anchor.href = objectUrl;
     anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(objectUrl);
+  },
+  async downloadBulkZip(
+    qrIds: string[],
+    format: 'png' | 'svg' | 'webp' | 'pdf' = 'png',
+    size = 1024
+  ): Promise<void> {
+    const url = `${API_BASE}/qr-codes/bulk-zip`;
+    const makeFetch = () =>
+      fetch(url, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(inMemoryAccessToken ? { Authorization: `Bearer ${inMemoryAccessToken}` } : {}),
+        },
+        body: JSON.stringify({ qrIds, format, size }),
+      });
+
+    let res = await makeFetch();
+    if (res.status === 401) {
+      const token = await performRefresh();
+      if (token) res = await makeFetch();
+    }
+    if (!res.ok) {
+      const errPayload = await res.json().catch(() => null);
+      throw new ApiClientError(
+        res.status,
+        errPayload?.error?.message ?? 'Failed to export bulk QR ZIP archive',
+        errPayload?.error?.code
+      );
+    }
+
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = `qrforge-bulk-${qrIds.length}-${format}.zip`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();

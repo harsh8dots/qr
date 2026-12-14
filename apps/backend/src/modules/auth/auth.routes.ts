@@ -9,6 +9,7 @@ import {
   handleMe,
   handleRefresh,
   handleRegister,
+  handleUpdateTheme,
 } from './auth.controller';
 
 export const authRouter = Router();
@@ -19,3 +20,4 @@ authRouter.post('/google', authRateLimiter, asyncHandler(handleGoogleAuth));
 authRouter.post('/refresh', authRateLimiter, asyncHandler(handleRefresh));
 authRouter.post('/logout', asyncHandler(handleLogout));
 authRouter.get('/me', requireAuth, asyncHandler(handleMe));
+authRouter.patch('/theme', requireAuth, asyncHandler(handleUpdateTheme));

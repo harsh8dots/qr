@@ -5,6 +5,10 @@ import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
 import { NotFoundError } from '../../utils/errors';
 import { extractScanMetadata } from '../../utils/scan-metadata';
+import {
+  getUserEntitlements,
+  SubscriptionRequiredError,
+} from '../billing/entitlement.service';
 
 export interface RecordScanInput {
   qrCodeId: string;
@@ -51,22 +55,56 @@ export async function recordScanEvent(input: RecordScanInput): Promise<void> {
 }
 
 export async function getOverviewAnalytics(userId: string) {
+  const entitlements = await getUserEntitlements(userId);
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
 
-  const [
-    totalQrCodes,
-    activeQrCodes,
-    dynamicQrCodes,
-    scansAgg,
-    scansLast30Days,
-    uniqueVisitorsRows,
-    dailyTrendRows,
-    recentQrs,
-  ] = await Promise.all([
+  const [totalQrCodes, activeQrCodes, dynamicQrCodes, recentQrs] = await Promise.all([
     prisma.qrCode.count({ where: { userId } }),
     prisma.qrCode.count({ where: { userId, status: 'ACTIVE' } }),
     prisma.qrCode.count({ where: { userId, qrMode: 'DYNAMIC' } }),
+    prisma.qrCode.findMany({
+      where: { userId },
+      include: { currentDestination: true },
+      orderBy: { createdAt: 'desc' },
+      take: 6,
+    }),
+  ]);
+
+  if (!entitlements.canAccessAnalytics) {
+    return {
+      analyticsLocked: true,
+      summary: {
+        totalQrCodes,
+        activeQrCodes,
+        inactiveQrCodes: totalQrCodes - activeQrCodes,
+        dynamicQrCodes,
+        staticQrCodes: totalQrCodes - dynamicQrCodes,
+        totalScans: null,
+        scansLast30Days: null,
+        approxUniqueVisitorsLast30Days: null,
+      },
+      dailyTrend: [],
+      recentQrCodes: recentQrs.map((qr) => ({
+        id: qr.id,
+        shortCode: qr.shortCode,
+        title: qr.title,
+        qrMode: qr.qrMode,
+        qrType: qr.qrType,
+        status: qr.status,
+        permanentUrl: formatPermanentRedirectUrl(
+          env.QR_REDIRECT_BASE_URL,
+          qr.customSlug || qr.shortCode
+        ),
+        destinationUrl: qr.currentDestination?.destinationUrl ?? null,
+        totalScans: null,
+        lastScannedAt: null,
+        createdAt: qr.createdAt,
+      })),
+    };
+  }
+
+  const [scansAgg, scansLast30Days, uniqueVisitorsRows, dailyTrendRows] = await Promise.all([
     prisma.qrCode.aggregate({
       where: { userId },
       _sum: { totalScans: true },
@@ -96,15 +134,10 @@ export async function getOverviewAnalytics(userId: string) {
       GROUP BY 1
       ORDER BY 1 ASC
     `),
-    prisma.qrCode.findMany({
-      where: { userId },
-      include: { currentDestination: true },
-      orderBy: { createdAt: 'desc' },
-      take: 6,
-    }),
   ]);
 
   return {
+    analyticsLocked: false,
     summary: {
       totalQrCodes,
       activeQrCodes,
@@ -127,10 +160,10 @@ export async function getOverviewAnalytics(userId: string) {
       qrMode: qr.qrMode,
       qrType: qr.qrType,
       status: qr.status,
-      permanentUrl:
-        qr.qrMode === 'DYNAMIC'
-          ? formatPermanentRedirectUrl(env.QR_REDIRECT_BASE_URL, qr.shortCode)
-          : null,
+      permanentUrl: formatPermanentRedirectUrl(
+        env.QR_REDIRECT_BASE_URL,
+        qr.customSlug || qr.shortCode
+      ),
       destinationUrl: qr.currentDestination?.destinationUrl ?? null,
       totalScans: Number(qr.totalScans),
       lastScannedAt: qr.lastScannedAt,
@@ -165,6 +198,13 @@ export async function getQrAnalytics(
     excludeBots: boolean;
   }
 ) {
+  const entitlements = await getUserEntitlements(userId);
+  if (!entitlements.canAccessAnalytics) {
+    throw new SubscriptionRequiredError(
+      'Detailed QR scan analytics require an active subscription plan.'
+    );
+  }
+
   const qr = await prisma.qrCode.findFirst({
     where: { id: qrId, userId },
     select: {
@@ -195,88 +235,108 @@ export async function getQrAnalytics(
         ? Prisma.raw(`'month'`)
         : Prisma.raw(`'day'`);
 
-  const [summaryRows, botCountRows, timeSeriesRows, deviceRows, browserRows, osRows, locationRows] =
-    await Promise.all([
-      prisma.$queryRaw<Array<{ scans: number; unique_scans: number }>>(Prisma.sql`
-        SELECT
-          COUNT(*)::int AS scans,
-          COUNT(DISTINCT visitor_hash)::int AS unique_scans
-        FROM qr_scan_logs
-        WHERE qr_code_id = ${qrId}::uuid
-          ${dateFilterSql}
-          ${botFilterSql}
-      `),
-      prisma.$queryRaw<Array<{ bot_scans: number }>>(Prisma.sql`
-        SELECT COUNT(*)::int AS bot_scans
-        FROM qr_scan_logs
-        WHERE qr_code_id = ${qrId}::uuid
-          AND is_bot = true
-          ${dateFilterSql}
-      `),
-      prisma.$queryRaw<Array<{ bucket: Date; scans: number; unique_scans: number }>>(Prisma.sql`
-        SELECT
-          date_trunc(${truncUnit}, scanned_at) AS bucket,
-          COUNT(*)::int AS scans,
-          COUNT(DISTINCT visitor_hash)::int AS unique_scans
-        FROM qr_scan_logs
-        WHERE qr_code_id = ${qrId}::uuid
-          ${dateFilterSql}
-          ${botFilterSql}
-        GROUP BY 1
-        ORDER BY 1 ASC
-      `),
-      prisma.$queryRaw<Array<{ name: string; count: number }>>(Prisma.sql`
-        SELECT
-          COALESCE(device_type, 'unknown') AS name,
-          COUNT(*)::int AS count
-        FROM qr_scan_logs
-        WHERE qr_code_id = ${qrId}::uuid
-          ${dateFilterSql}
-          ${botFilterSql}
-        GROUP BY 1
-        ORDER BY 2 DESC
-      `),
-      prisma.$queryRaw<Array<{ name: string; count: number }>>(Prisma.sql`
-        SELECT
-          COALESCE(browser_name, 'Unknown') AS name,
-          COUNT(*)::int AS count
-        FROM qr_scan_logs
-        WHERE qr_code_id = ${qrId}::uuid
-          ${dateFilterSql}
-          ${botFilterSql}
-        GROUP BY 1
-        ORDER BY 2 DESC
-        LIMIT 10
-      `),
-      prisma.$queryRaw<Array<{ name: string; count: number }>>(Prisma.sql`
-        SELECT
-          COALESCE(os_name, 'Unknown') AS name,
-          COUNT(*)::int AS count
-        FROM qr_scan_logs
-        WHERE qr_code_id = ${qrId}::uuid
-          ${dateFilterSql}
-          ${botFilterSql}
-        GROUP BY 1
-        ORDER BY 2 DESC
-        LIMIT 10
-      `),
-      prisma.$queryRaw<
-        Array<{ country_code: string | null; country_name: string; city: string; count: number }>
-      >(Prisma.sql`
-        SELECT
-          country_code,
-          COALESCE(country_name, 'Unknown') AS country_name,
-          COALESCE(city, 'Unknown') AS city,
-          COUNT(*)::int AS count
-        FROM qr_scan_logs
-        WHERE qr_code_id = ${qrId}::uuid
-          ${dateFilterSql}
-          ${botFilterSql}
-        GROUP BY 1, 2, 3
-        ORDER BY 4 DESC
-        LIMIT 25
-      `),
-    ]);
+  const [
+    summaryRows,
+    botCountRows,
+    timeSeriesRows,
+    deviceRows,
+    browserRows,
+    osRows,
+    locationRows,
+    refererRows,
+  ] = await Promise.all([
+    prisma.$queryRaw<Array<{ scans: number; unique_scans: number }>>(Prisma.sql`
+      SELECT
+        COUNT(*)::int AS scans,
+        COUNT(DISTINCT visitor_hash)::int AS unique_scans
+      FROM qr_scan_logs
+      WHERE qr_code_id = ${qrId}::uuid
+        ${dateFilterSql}
+        ${botFilterSql}
+    `),
+    prisma.$queryRaw<Array<{ bot_scans: number }>>(Prisma.sql`
+      SELECT COUNT(*)::int AS bot_scans
+      FROM qr_scan_logs
+      WHERE qr_code_id = ${qrId}::uuid
+        AND is_bot = true
+        ${dateFilterSql}
+    `),
+    prisma.$queryRaw<Array<{ bucket: Date; scans: number; unique_scans: number }>>(Prisma.sql`
+      SELECT
+        date_trunc(${truncUnit}, scanned_at) AS bucket,
+        COUNT(*)::int AS scans,
+        COUNT(DISTINCT visitor_hash)::int AS unique_scans
+      FROM qr_scan_logs
+      WHERE qr_code_id = ${qrId}::uuid
+        ${dateFilterSql}
+        ${botFilterSql}
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `),
+    prisma.$queryRaw<Array<{ name: string; count: number }>>(Prisma.sql`
+      SELECT
+        COALESCE(device_type, 'unknown') AS name,
+        COUNT(*)::int AS count
+      FROM qr_scan_logs
+      WHERE qr_code_id = ${qrId}::uuid
+        ${dateFilterSql}
+        ${botFilterSql}
+      GROUP BY 1
+      ORDER BY 2 DESC
+    `),
+    prisma.$queryRaw<Array<{ name: string; count: number }>>(Prisma.sql`
+      SELECT
+        COALESCE(browser_name, 'Unknown') AS name,
+        COUNT(*)::int AS count
+      FROM qr_scan_logs
+      WHERE qr_code_id = ${qrId}::uuid
+        ${dateFilterSql}
+        ${botFilterSql}
+      GROUP BY 1
+      ORDER BY 2 DESC
+      LIMIT 10
+    `),
+    prisma.$queryRaw<Array<{ name: string; count: number }>>(Prisma.sql`
+      SELECT
+        COALESCE(os_name, 'Unknown') AS name,
+        COUNT(*)::int AS count
+      FROM qr_scan_logs
+      WHERE qr_code_id = ${qrId}::uuid
+        ${dateFilterSql}
+        ${botFilterSql}
+      GROUP BY 1
+      ORDER BY 2 DESC
+      LIMIT 10
+    `),
+    prisma.$queryRaw<
+      Array<{ country_code: string | null; country_name: string; city: string; count: number }>
+    >(Prisma.sql`
+      SELECT
+        country_code,
+        COALESCE(country_name, 'Unknown') AS country_name,
+        COALESCE(city, 'Unknown') AS city,
+        COUNT(*)::int AS count
+      FROM qr_scan_logs
+      WHERE qr_code_id = ${qrId}::uuid
+        ${dateFilterSql}
+        ${botFilterSql}
+      GROUP BY 1, 2, 3
+      ORDER BY 4 DESC
+      LIMIT 25
+    `),
+    prisma.$queryRaw<Array<{ name: string; count: number }>>(Prisma.sql`
+      SELECT
+        COALESCE(referer_domain, 'Direct Camera / App') AS name,
+        COUNT(*)::int AS count
+      FROM qr_scan_logs
+      WHERE qr_code_id = ${qrId}::uuid
+        ${dateFilterSql}
+        ${botFilterSql}
+      GROUP BY 1
+      ORDER BY 2 DESC
+      LIMIT 10
+    `),
+  ]);
 
   const periodScans = summaryRows[0]?.scans ?? 0;
 
@@ -312,6 +372,10 @@ export async function getQrAnalytics(
       count: o.count,
       percentage: periodScans > 0 ? Math.round((o.count / periodScans) * 100) : 0,
     })),
+    referers: refererRows.map((r) => ({
+      name: r.name,
+      count: r.count,
+    })),
     locations: locationRows.map((loc) => ({
       countryCode: loc.country_code,
       countryName: loc.country_name,
@@ -326,6 +390,13 @@ export async function getQrScanLogs(
   qrId: string,
   options: { page: number; limit: number; excludeBots: boolean }
 ) {
+  const entitlements = await getUserEntitlements(userId);
+  if (!entitlements.canAccessAnalytics) {
+    throw new SubscriptionRequiredError(
+      'Scan history requires an active subscription plan.'
+    );
+  }
+
   const qr = await prisma.qrCode.findFirst({
     where: { id: qrId, userId },
     select: { id: true },

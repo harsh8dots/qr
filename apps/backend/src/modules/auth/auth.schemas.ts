@@ -19,3 +19,7 @@ export const loginSchema = z.object({
 export const googleAuthSchema = z.object({
   idToken: z.string().min(10, 'Google ID token is required'),
 });
+
+export const updateThemeSchema = z.object({
+  preferredTheme: z.enum(['light', 'dark', 'system']),
+});

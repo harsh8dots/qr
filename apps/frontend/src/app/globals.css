@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --bg-page: #f8fafc;
   --bg-surface: #ffffff;
@@ -7,6 +9,17 @@
   --text-secondary: #475569;
   --border-subtle: #e2e8f0;
   --accent-primary: #4f46e5;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-page: #020617;
+  --bg-surface: #0f172a;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --border-subtle: #1e293b;
+  --accent-primary: #6366f1;
+  color-scheme: dark;
 }
 
 body {

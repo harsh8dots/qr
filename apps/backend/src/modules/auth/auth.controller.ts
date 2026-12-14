@@ -1,7 +1,12 @@
 import type { Request, Response } from 'express';
 import { env } from '../../config/env';
 import { UnauthorizedError } from '../../utils/errors';
-import { googleAuthSchema, loginSchema, registerSchema } from './auth.schemas';
+import {
+  googleAuthSchema,
+  loginSchema,
+  registerSchema,
+  updateThemeSchema,
+} from './auth.schemas';
 import {
   authenticateWithGoogle,
   getUserProfileWithSubscription,
@@ -9,6 +14,7 @@ import {
   refreshAuthSession,
   registerUser,
   revokeRefreshToken,
+  updateUserThemePreference,
 } from './auth.service';
 
 const REFRESH_COOKIE_NAME = 'qr_refresh_token';
@@ -45,6 +51,7 @@ export async function handleRegister(req: Request, res: Response): Promise<void>
       user: result.user,
       subscription: result.subscription,
       usage: result.usage,
+      entitlements: result.entitlements,
       accessToken: result.accessToken,
     },
   });
@@ -61,6 +68,7 @@ export async function handleLogin(req: Request, res: Response): Promise<void> {
       user: result.user,
       subscription: result.subscription,
       usage: result.usage,
+      entitlements: result.entitlements,
       accessToken: result.accessToken,
     },
   });
@@ -77,6 +85,7 @@ export async function handleGoogleAuth(req: Request, res: Response): Promise<voi
       user: result.user,
       subscription: result.subscription,
       usage: result.usage,
+      entitlements: result.entitlements,
       accessToken: result.accessToken,
     },
   });
@@ -93,6 +102,7 @@ export async function handleRefresh(req: Request, res: Response): Promise<void> 
       user: result.user,
       subscription: result.subscription,
       usage: result.usage,
+      entitlements: result.entitlements,
       accessToken: result.accessToken,
     },
   });
@@ -117,5 +127,17 @@ export async function handleMe(req: Request, res: Response): Promise<void> {
   res.status(200).json({
     success: true,
     data: profile,
+  });
+}
+
+export async function handleUpdateTheme(req: Request, res: Response): Promise<void> {
+  if (!req.auth?.userId) {
+    throw new UnauthorizedError();
+  }
+  const input = updateThemeSchema.parse(req.body);
+  const user = await updateUserThemePreference(req.auth.userId, input.preferredTheme);
+  res.status(200).json({
+    success: true,
+    data: { user },
   });
 }

@@ -65,6 +65,42 @@ describe('QR Export Pipeline (PNG, SVG, PDF)', () => {
     });
     expect(pdfOut.buffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
     expect(pdfOut.buffer.length).toBeGreaterThan(1000);
+
+    const webpOut = await renderQrExport({
+      title: 'Test Website QR',
+      encodedPayload: 'https://qr.example.com/r/AbCd12345',
+      designConfig: {
+        ...DEFAULT_QR_DESIGN_CONFIG,
+        moduleStyle: 'star',
+        cornerSquareStyle: 'leaf',
+        cornerDotStyle: 'diamond',
+        eyeFrameColor: '#4F46E5',
+        eyeDotColor: '#0EA5E9',
+        frame: {
+          style: 'ribbon',
+          label: 'SCAN NOW',
+          color: '#0F172A',
+          textColor: '#FFFFFF',
+          fontFamily: 'mono',
+          fontSize: 'md',
+        },
+        logo: {
+          presetIcon: 'wifi',
+          sizeRatio: 0.2,
+          margin: 6,
+          shape: 'circle',
+          backgroundColor: '#FFFFFF',
+          borderColor: '#4F46E5',
+          borderWidth: 2,
+        },
+      },
+      format: 'webp',
+      size: 512,
+    });
+    expect(webpOut.contentType).toBe('image/webp');
+    const webpMeta = await sharp(webpOut.buffer).metadata();
+    expect(webpMeta.format).toBe('webp');
+    expect(webpMeta.width).toBeGreaterThanOrEqual(512);
   });
 
   it('renders gradient + embedded PNG logo into SVG, PNG, and PDF cleanly', async () => {
@@ -197,6 +233,14 @@ describe('API Auth, Security Guards & Upload Validation', () => {
 
     const res2 = await request(app).get('/api/v1/analytics/overview');
     expect(res2.status).toBe(401);
+
+    const adminUnauth = await request(app).get('/api/v1/admin/overview');
+    expect(adminUnauth.status).toBe(401);
+
+    const adminForbidden = await request(app)
+      .get('/api/v1/admin/overview')
+      .set('Authorization', `Bearer ${validToken}`);
+    expect(adminForbidden.status).toBe(403);
   });
 
   it('rejects malformed UUIDs cleanly with 400 instead of 500', async () => {

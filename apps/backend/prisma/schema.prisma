@@ -47,6 +47,7 @@ enum QrType {
   VCARD
   SOCIAL
   PDF
+  MULTILINK
 }
 
 enum QrStatus {
@@ -54,44 +55,106 @@ enum QrStatus {
   INACTIVE
 }
 
+enum PaymentPurpose {
+  SUBSCRIPTION
+  QR_UNLOCK
+  DYNAMIC_CREDIT
+}
+
+enum PaymentStatus {
+  CREATED
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum UnlockMethod {
+  RAZORPAY_PER_QR
+  ADMIN_GRANT
+}
+
 model User {
-  id            String        @id @default(uuid()) @db.Uuid
-  email         String        @unique @db.VarChar(255)
-  passwordHash  String?       @map("password_hash") @db.VarChar(255)
-  googleId      String?       @unique @map("google_id") @db.VarChar(255)
-  authProvider  AuthProvider  @default(LOCAL) @map("auth_provider")
-  fullName      String        @map("full_name") @db.VarChar(120)
-  avatarUrl     String?       @map("avatar_url") @db.Text
-  role          UserRole      @default(USER)
-  isActive      Boolean       @default(true) @map("is_active")
-  emailVerified Boolean       @default(false) @map("email_verified")
-  lastLoginAt   DateTime?     @map("last_login_at") @db.Timestamptz(6)
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                  String        @id @default(uuid()) @db.Uuid
+  email               String        @unique @db.VarChar(255)
+  passwordHash        String?       @map("password_hash") @db.VarChar(255)
+  googleId            String?       @unique @map("google_id") @db.VarChar(255)
+  authProvider        AuthProvider  @default(LOCAL) @map("auth_provider")
+  fullName            String        @map("full_name") @db.VarChar(120)
+  avatarUrl           String?       @map("avatar_url") @db.Text
+  role                UserRole      @default(USER)
+  isActive            Boolean       @default(true) @map("is_active")
+  emailVerified       Boolean       @default(false) @map("email_verified")
+  extraDynamicCredits Int           @default(0) @map("extra_dynamic_credits")
+  preferredTheme      String        @default("system") @map("preferred_theme") @db.VarChar(16)
+  lastLoginAt         DateTime?     @map("last_login_at") @db.Timestamptz(6)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   subscriptions       Subscription[]
   qrCodes             QrCode[]
-  createdDestinations QrDestination[] @relation("DestinationAuthor")
+  createdDestinations QrDestination[]      @relation("DestinationAuthor")
   refreshTokens       RefreshToken[]
+  paymentTransactions PaymentTransaction[]
+  qrUnlocks           QrUnlock[]
+  brandPresets        BrandPreset[]
 
   @@map("users")
+}
+
+model SubscriptionPlan {
+  id               String   @id @default(uuid()) @db.Uuid
+  slug             String   @unique @db.VarChar(64)
+  name             String   @db.VarChar(100)
+  description      String?  @db.Text
+  priceInrPaise    Int      @map("price_inr_paise")
+  durationDays     Int      @map("duration_days")
+  maxDynamicQrs    Int?     @map("max_dynamic_qrs")
+  analyticsEnabled Boolean  @default(true) @map("analytics_enabled")
+  featuresJson     Json     @default("{}") @map("features_json")
+  badgeText        String?  @map("badge_text") @db.VarChar(40)
+  isActive         Boolean  @default(true) @map("is_active")
+  isArchived       Boolean  @default(false) @map("is_archived")
+  sortOrder        Int      @default(0) @map("sort_order")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  subscriptions       Subscription[]
+  paymentTransactions PaymentTransaction[]
+
+  @@index([isActive, isArchived, sortOrder], map: "idx_subscription_plans_active")
+  @@map("subscription_plans")
+}
+
+model BillingSetting {
+  id                    Int      @id @default(1)
+  freeDynamicQrLimit    Int      @default(10) @map("free_dynamic_qr_limit")
+  perQrUnlockPricePaise Int      @default(900) @map("per_qr_unlock_price_paise")
+  currency              String   @default("INR") @db.Char(3)
+  updatedBy             String?  @map("updated_by") @db.Uuid
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("billing_settings")
 }
 
 model Subscription {
   id                     String             @id @default(uuid()) @db.Uuid
   userId                 String             @map("user_id") @db.Uuid
+  planId                 String?            @map("plan_id") @db.Uuid
   planTier               PlanTier           @default(FREE) @map("plan_tier")
   status                 SubscriptionStatus @default(ACTIVE)
-  maxDynamicQrs          Int                @default(25) @map("max_dynamic_qrs")
-  maxMonthlyScans        Int                @default(10000) @map("max_monthly_scans")
+  maxDynamicQrs          Int?               @default(10) @map("max_dynamic_qrs")
+  maxMonthlyScans        Int                @default(100000) @map("max_monthly_scans")
+  analyticsEnabled       Boolean            @default(false) @map("analytics_enabled")
   currentPeriodStart     DateTime           @default(now()) @map("current_period_start") @db.Timestamptz(6)
   currentPeriodEnd       DateTime           @map("current_period_end") @db.Timestamptz(6)
   externalCustomerId     String?            @map("external_customer_id") @db.VarChar(255)
   externalSubscriptionId String?            @map("external_subscription_id") @db.VarChar(255)
+  grantedByAdminId       String?            @map("granted_by_admin_id") @db.Uuid
   createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
 
   @@index([userId, status], map: "idx_subscriptions_user_status")
   @@map("subscriptions")
@@ -101,6 +164,7 @@ model QrCode {
   id                   String    @id @default(uuid()) @db.Uuid
   userId               String    @map("user_id") @db.Uuid
   shortCode            String    @unique @map("short_code") @db.VarChar(16)
+  customSlug           String?   @unique @map("custom_slug") @db.VarChar(64)
   qrMode               QrMode    @map("qr_mode")
   qrType               QrType    @map("qr_type")
   title                String    @db.VarChar(160)
@@ -109,6 +173,13 @@ model QrCode {
   staticStructuredData Json?     @map("static_structured_data")
   currentDestinationId String?   @unique @map("current_destination_id") @db.Uuid
   status               QrStatus  @default(ACTIVE)
+  isUnlockedPaid       Boolean   @default(false) @map("is_unlocked_paid")
+  unlockedAt           DateTime? @map("unlocked_at") @db.Timestamptz(6)
+  passwordHash         String?   @map("password_hash") @db.VarChar(255)
+  activeFrom           DateTime? @map("active_from") @db.Timestamptz(6)
+  expiresAt            DateTime? @map("expires_at") @db.Timestamptz(6)
+  maxScans             BigInt?   @map("max_scans")
+  routingRules         Json?     @map("routing_rules")
   designConfig         Json      @map("design_config")
   logoUrl              String?   @map("logo_url") @db.Text
   logoStorageKey       String?   @map("logo_storage_key") @db.Text
@@ -117,10 +188,12 @@ model QrCode {
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  currentDestination QrDestination?  @relation("CurrentDestination", fields: [currentDestinationId], references: [id], onDelete: SetNull)
-  destinations       QrDestination[] @relation("QrCodeDestinations")
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentDestination QrDestination?       @relation("CurrentDestination", fields: [currentDestinationId], references: [id], onDelete: SetNull)
+  destinations       QrDestination[]      @relation("QrCodeDestinations")
   scanLogs           QrScanLog[]
+  unlockRecord       QrUnlock?
+  transactions       PaymentTransaction[]
 
   @@index([userId, createdAt(sort: Desc)], map: "idx_qr_codes_user_created")
   @@index([userId, status, qrType], map: "idx_qr_codes_user_status_type")
@@ -138,10 +211,10 @@ model QrDestination {
   createdBy      String?  @map("created_by") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  qrCode       QrCode      @relation("QrCodeDestinations", fields: [qrCodeId], references: [id], onDelete: Cascade)
-  activeForQr  QrCode?     @relation("CurrentDestination")
-  author       User?       @relation("DestinationAuthor", fields: [createdBy], references: [id], onDelete: SetNull)
-  scanLogs     QrScanLog[]
+  qrCode      QrCode      @relation("QrCodeDestinations", fields: [qrCodeId], references: [id], onDelete: Cascade)
+  activeForQr QrCode?     @relation("CurrentDestination")
+  author      User?       @relation("DestinationAuthor", fields: [createdBy], references: [id], onDelete: SetNull)
+  scanLogs    QrScanLog[]
 
   @@unique([qrCodeId, version], map: "uq_qr_destinations_qr_version")
   @@index([qrCodeId, version(sort: Desc)], map: "idx_qr_destinations_qr_version_desc")
@@ -173,6 +246,64 @@ model QrScanLog {
   @@index([qrCodeId, deviceType], map: "idx_scan_logs_qr_device")
   @@index([qrCodeId, browserName], map: "idx_scan_logs_qr_browser")
   @@map("qr_scan_logs")
+}
+
+model PaymentTransaction {
+  id                String         @id @default(uuid()) @db.Uuid
+  userId            String         @map("user_id") @db.Uuid
+  purpose           PaymentPurpose
+  planId            String?        @map("plan_id") @db.Uuid
+  qrCodeId          String?        @map("qr_code_id") @db.Uuid
+  amountPaise       Int            @map("amount_paise")
+  currency          String         @default("INR") @db.Char(3)
+  razorpayOrderId   String         @unique @map("razorpay_order_id") @db.VarChar(128)
+  razorpayPaymentId String?        @unique @map("razorpay_payment_id") @db.VarChar(128)
+  razorpaySignature String?        @map("razorpay_signature") @db.VarChar(255)
+  status            PaymentStatus  @default(CREATED)
+  failureReason     String?        @map("failure_reason") @db.Text
+  metadata          Json?
+  paidAt            DateTime?      @map("paid_at") @db.Timestamptz(6)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan         SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+  qrCode       QrCode?           @relation(fields: [qrCodeId], references: [id], onDelete: SetNull)
+  unlockRecord QrUnlock?
+
+  @@index([userId, createdAt(sort: Desc)], map: "idx_payment_transactions_user")
+  @@index([status, createdAt(sort: Desc)], map: "idx_payment_transactions_status")
+  @@map("payment_transactions")
+}
+
+model QrUnlock {
+  id            String       @id @default(uuid()) @db.Uuid
+  userId        String       @map("user_id") @db.Uuid
+  qrCodeId      String       @unique @map("qr_code_id") @db.Uuid
+  transactionId String?      @unique @map("transaction_id") @db.Uuid
+  unlockedVia   UnlockMethod @map("unlocked_via")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  qrCode      QrCode              @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+  transaction PaymentTransaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([userId], map: "idx_qr_unlocks_user")
+  @@map("qr_unlocks")
+}
+
+model BrandPreset {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  name         String   @db.VarChar(80)
+  designConfig Json     @map("design_config")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)], map: "idx_brand_presets_user")
+  @@map("brand_presets")
 }
 
 model RefreshToken {

@@ -11,18 +11,20 @@ interface QrDownloadMenuProps {
   compact?: boolean;
 }
 
+const FORMATS = ['png', 'svg', 'webp', 'pdf'] as const;
+
 export function QrDownloadMenu({ qrId, qrTitle, compact = false }: QrDownloadMenuProps) {
   const { toast } = useToast();
   const [size, setSize] = useState<number>(1024);
-  const [downloading, setDownloading] = useState<'png' | 'svg' | 'pdf' | null>(null);
+  const [downloading, setDownloading] = useState<(typeof FORMATS)[number] | null>(null);
 
-  async function handleDownload(format: 'png' | 'svg' | 'pdf') {
+  async function handleDownload(format: (typeof FORMATS)[number]) {
     setDownloading(format);
     try {
       await apiClient.downloadQrAsset(qrId, format, size);
       toast({
         title: `Downloaded ${format.toUpperCase()}`,
-        description: `${qrTitle} (${format === 'png' ? `${size}px` : 'vector'})`,
+        description: `${qrTitle} (${format === 'png' || format === 'webp' ? `${size}px` : 'vector'})`,
         variant: 'success',
       });
     } catch (err) {
@@ -40,10 +42,10 @@ export function QrDownloadMenu({ qrId, qrTitle, compact = false }: QrDownloadMen
     <div className="flex flex-wrap items-center gap-2">
       {!compact ? (
         <select
-          aria-label="PNG Export Resolution"
+          aria-label="Raster Export Resolution"
           value={size}
           onChange={(e) => setSize(Number(e.target.value))}
-          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
         >
           <option value={512}>512 px</option>
           <option value={1024}>1024 px (HD)</option>
@@ -52,13 +54,13 @@ export function QrDownloadMenu({ qrId, qrTitle, compact = false }: QrDownloadMen
         </select>
       ) : null}
 
-      {(['png', 'svg', 'pdf'] as const).map((fmt) => (
+      {FORMATS.map((fmt) => (
         <button
           key={fmt}
           type="button"
           disabled={downloading !== null}
           onClick={() => handleDownload(fmt)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold uppercase text-slate-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold uppercase text-slate-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-500 dark:hover:bg-indigo-950/60 dark:hover:text-indigo-300"
         >
           {downloading === fmt ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />

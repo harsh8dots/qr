@@ -29,25 +29,43 @@ describe('URL Security Validation', () => {
   });
 });
 
-describe('QR Type Modes & Payload Builders', () => {
+describe('QR Type Modes, Advanced Options & Payload Builders', () => {
   const schema = createQrInputSchema();
 
-  it('rejects DYNAMIC mode for Wi-Fi and Custom Text', () => {
-    const wifiDynamic = schema.safeParse({
+  it('supports both STATIC and DYNAMIC modes across types and validates custom slugs + routing', () => {
+    const wifiStatic = schema.safeParse({
       title: 'Office WiFi',
       qrType: 'WIFI',
-      qrMode: 'DYNAMIC',
+      qrMode: 'STATIC',
       payload: { ssid: 'Office', password: 'secretpassword', encryption: 'WPA' },
     });
-    expect(wifiDynamic.success).toBe(false);
+    expect(wifiStatic.success).toBe(true);
 
-    const textDynamic = schema.safeParse({
-      title: 'Note',
-      qrType: 'TEXT',
+    const multilinkDynamic = schema.safeParse({
+      title: 'Creator Bio',
+      qrType: 'MULTILINK',
       qrMode: 'DYNAMIC',
-      payload: { text: 'Hello world' },
+      customSlug: 'creator-bio',
+      password: 'pin123',
+      maxScans: 500,
+      routingRules: {
+        iosUrl: 'https://apps.apple.com/app/id123',
+        androidUrl: 'https://play.google.com/store/apps/details?id=com.example',
+      },
+      payload: {
+        title: 'My Links',
+        links: [{ label: 'Website', url: 'https://example.com' }],
+      },
     });
-    expect(textDynamic.success).toBe(false);
+    expect(multilinkDynamic.success).toBe(true);
+
+    const reservedSlug = schema.safeParse({
+      title: 'Bad Slug',
+      qrType: 'URL',
+      customSlug: 'admin',
+      payload: { url: 'https://example.com' },
+    });
+    expect(reservedSlug.success).toBe(false);
   });
 
   it('builds escaped Wi-Fi direct payload and vCard payload correctly', () => {
@@ -70,7 +88,7 @@ describe('QR Type Modes & Payload Builders', () => {
     expect(vcardStr).toContain('TEL;TYPE=CELL:+15551234567');
   });
 
-  it('builds dynamic destinations for WhatsApp, Maps, and Hosted vCard', () => {
+  it('builds destination URLs for WhatsApp, Maps, Hosted vCard, Text, Wi-Fi, and Multi-Link', () => {
     expect(
       buildDynamicDestinationUrl(
         'WHATSAPP',
@@ -97,22 +115,52 @@ describe('QR Type Modes & Payload Builders', () => {
         'https://app.example.com'
       )
     ).toBe('https://app.example.com/v/abc123xyz');
+
+    expect(
+      buildDynamicDestinationUrl(
+        'MULTILINK',
+        { title: 'Links', links: [{ label: 'Site', url: 'https://example.com' }] },
+        'abc123xyz',
+        'https://app.example.com'
+      )
+    ).toBe('https://app.example.com/q/abc123xyz');
   });
 });
 
 describe('SVG QR Renderer & Scanability Assessment', () => {
-  it('renders deterministic SVG with elevated ECL when logo is attached', () => {
+  it('renders deterministic SVG with elevated ECL, 3-color eyes, ribbon frame & preset icon', () => {
     const res = renderQrSvg('https://example.com/r/k9x2m7p4q', {
-      moduleStyle: 'rounded',
-      cornerSquareStyle: 'extra-rounded',
-      cornerDotStyle: 'dot',
-      frame: { style: 'bottom-label', label: 'SCAN ME', color: '#0F172A', textColor: '#FFFFFF' },
-      logo: { url: 'data:image/png;base64,iVBORw0KGgo=', sizeRatio: 0.2, shape: 'circle' },
+      moduleStyle: 'classy',
+      cornerSquareStyle: 'leaf',
+      cornerDotStyle: 'diamond',
+      foreground: {
+        type: 'solid',
+        color: '#0F172A',
+        eyeFrameColor: '#4F46E5',
+        eyeDotColor: '#059669',
+      },
+      background: {
+        type: 'gradient',
+        color: '#FFFFFF',
+        gradientEnd: '#EEF2FF',
+        gradientDirection: 'linear-135',
+      },
+      frame: {
+        style: 'ribbon',
+        label: 'SCAN NOW',
+        color: '#0F172A',
+        textColor: '#FFFFFF',
+        fontFamily: 'mono',
+        fontSize: 'lg',
+      },
+      logo: { presetIcon: 'whatsapp', sizeRatio: 0.2, shape: 'circle', borderColor: '#4F46E5', borderWidth: 2 },
     });
 
     expect(res.effectiveErrorCorrection).toBe('H');
     expect(res.svg).toContain('<svg ');
-    expect(res.svg).toContain('SCAN ME');
+    expect(res.svg).toContain('SCAN NOW');
+    expect(res.svg).toContain('#4F46E5');
+    expect(res.svg).toContain('#059669');
     expect(res.svg).toContain('<image ');
   });
 

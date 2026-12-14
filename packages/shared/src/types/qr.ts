@@ -10,7 +10,8 @@ export type QRType =
   | 'LOCATION'
   | 'VCARD'
   | 'SOCIAL'
-  | 'PDF';
+  | 'PDF'
+  | 'MULTILINK';
 
 export type QRStatus = 'ACTIVE' | 'INACTIVE';
 
@@ -20,12 +21,40 @@ export type PlanTier = 'FREE' | 'PRO' | 'BUSINESS';
 export type SubscriptionStatus = 'ACTIVE' | 'TRIALING' | 'PAST_DUE' | 'CANCELED';
 
 export type ErrorCorrectionLevel = 'L' | 'M' | 'Q' | 'H';
-export type ModuleStyle = 'square' | 'rounded' | 'dots' | 'diamond';
-export type CornerSquareStyle = 'square' | 'rounded' | 'extra-rounded' | 'dots';
-export type CornerDotStyle = 'square' | 'dot' | 'rounded';
-export type FrameStyle = 'none' | 'simple' | 'bottom-label' | 'top-label' | 'badge';
+export type ModuleStyle =
+  | 'square'
+  | 'rounded'
+  | 'dots'
+  | 'diamond'
+  | 'classy'
+  | 'classy-rounded'
+  | 'star';
+export type CornerSquareStyle = 'square' | 'rounded' | 'extra-rounded' | 'dots' | 'leaf';
+export type CornerDotStyle = 'square' | 'dot' | 'rounded' | 'diamond';
+export type FrameStyle =
+  | 'none'
+  | 'simple'
+  | 'bottom-label'
+  | 'top-label'
+  | 'badge'
+  | 'ribbon'
+  | 'card-caption';
+export type FrameFontFamily = 'sans' | 'serif' | 'mono' | 'rounded';
+export type FrameFontSize = 'sm' | 'md' | 'lg';
 export type LogoShape = 'square' | 'rounded' | 'circle';
-export type GradientDirection = 'linear-45' | 'linear-90' | 'radial';
+export type GradientDirection = 'linear-45' | 'linear-90' | 'linear-135' | 'radial';
+
+export type PresetIconId =
+  | 'whatsapp'
+  | 'instagram'
+  | 'youtube'
+  | 'wifi'
+  | 'mail'
+  | 'phone'
+  | 'map'
+  | 'pdf'
+  | 'link'
+  | 'star';
 
 export interface QRDesignConfig {
   errorCorrectionLevel: ErrorCorrectionLevel;
@@ -36,9 +65,14 @@ export interface QRDesignConfig {
     color: string;
     gradientEnd?: string | null;
     gradientDirection?: GradientDirection;
+    eyeFrameColor?: string | null;
+    eyeDotColor?: string | null;
   };
   background: {
+    type?: 'solid' | 'gradient';
     color: string;
+    gradientEnd?: string | null;
+    gradientDirection?: GradientDirection;
     transparent?: boolean;
   };
   moduleStyle: ModuleStyle;
@@ -49,12 +83,18 @@ export interface QRDesignConfig {
     label?: string;
     color?: string;
     textColor?: string;
+    fontFamily?: FrameFontFamily;
+    fontSize?: FrameFontSize;
   };
   logo?: {
     url?: string;
+    presetIcon?: PresetIconId | null;
     sizeRatio?: number;
     margin?: number;
     shape?: LogoShape;
+    bgColor?: string | null;
+    borderColor?: string | null;
+    borderWidth?: number;
   } | null;
 }
 
@@ -67,9 +107,14 @@ export const DEFAULT_QR_DESIGN_CONFIG: QRDesignConfig = {
     color: '#0F172A',
     gradientEnd: '#4F46E5',
     gradientDirection: 'linear-45',
+    eyeFrameColor: null,
+    eyeDotColor: null,
   },
   background: {
+    type: 'solid',
     color: '#FFFFFF',
+    gradientEnd: '#EEF2FF',
+    gradientDirection: 'linear-45',
     transparent: false,
   },
   moduleStyle: 'square',
@@ -80,9 +125,17 @@ export const DEFAULT_QR_DESIGN_CONFIG: QRDesignConfig = {
     label: 'SCAN ME',
     color: '#0F172A',
     textColor: '#FFFFFF',
+    fontFamily: 'sans',
+    fontSize: 'md',
   },
   logo: null,
 };
+
+export interface RoutingRules {
+  iosUrl?: string;
+  androidUrl?: string;
+  desktopUrl?: string;
+}
 
 export interface UrlPayloadData {
   url: string;
@@ -157,6 +210,19 @@ export interface PdfPayloadData {
   storageKey?: string;
 }
 
+export interface MultilinkItem {
+  label: string;
+  url: string;
+  platform?: string;
+}
+
+export interface MultilinkPayloadData {
+  title: string;
+  subtitle?: string;
+  themeColor?: string;
+  links: MultilinkItem[];
+}
+
 export type QRPayloadData =
   | UrlPayloadData
   | TextPayloadData
@@ -167,7 +233,8 @@ export type QRPayloadData =
   | LocationPayloadData
   | VCardPayloadData
   | SocialPayloadData
-  | PdfPayloadData;
+  | PdfPayloadData
+  | MultilinkPayloadData;
 
 export interface QRTypeMetadata {
   type: QRType;
@@ -184,18 +251,18 @@ export const QR_TYPE_METADATA: Record<QRType, QRTypeMetadata> = {
     label: 'Website URL',
     shortDesc: 'Redirect visitors to any web link',
     defaultMode: 'DYNAMIC',
-    allowedModes: ['DYNAMIC'],
+    allowedModes: ['DYNAMIC', 'STATIC'],
     capabilityNote:
-      'Dynamic redirect: destination URL can be updated anytime without changing the QR image.',
+      'Uses permanent /r/:code redirect internally. Static is free & unlimited (locked from edits until ₹9 unlock or subscription); Dynamic is editable anytime.',
   },
   TEXT: {
     type: 'TEXT',
     label: 'Custom Text',
-    shortDesc: 'Plain text displayed offline',
+    shortDesc: 'Hosted text message or note',
     defaultMode: 'STATIC',
-    allowedModes: ['STATIC'],
+    allowedModes: ['DYNAMIC', 'STATIC'],
     capabilityNote:
-      'Direct payload (Static): text is encoded directly inside the QR matrix for offline scanning and cannot be edited after printing.',
+      'Uses permanent /r/:code redirect to a hosted text viewer so unlocking Static → Dynamic updates text without reprinting.',
   },
   PHONE: {
     type: 'PHONE',
@@ -204,7 +271,7 @@ export const QR_TYPE_METADATA: Record<QRType, QRTypeMetadata> = {
     defaultMode: 'DYNAMIC',
     allowedModes: ['DYNAMIC', 'STATIC'],
     capabilityNote:
-      'Supports Dynamic redirect (editable number + scan tracking) or Static direct tel: payload (offline dialer, immutable).',
+      'Calls a phone number via permanent /r/:code redirect. Dynamic mode lets you change the target number anytime.',
   },
   EMAIL: {
     type: 'EMAIL',
@@ -213,34 +280,34 @@ export const QR_TYPE_METADATA: Record<QRType, QRTypeMetadata> = {
     defaultMode: 'DYNAMIC',
     allowedModes: ['DYNAMIC', 'STATIC'],
     capabilityNote:
-      'Supports Dynamic redirect (editable recipient/subject + scan tracking) or Static direct mailto: payload (offline, immutable).',
+      'Opens pre-filled email via permanent /r/:code redirect. Dynamic mode lets you update recipient or template anytime.',
   },
   WHATSAPP: {
     type: 'WHATSAPP',
     label: 'WhatsApp',
     shortDesc: 'Start a WhatsApp chat with message',
     defaultMode: 'DYNAMIC',
-    allowedModes: ['DYNAMIC'],
+    allowedModes: ['DYNAMIC', 'STATIC'],
     capabilityNote:
-      'Dynamic redirect via official wa.me link; phone number and pre-filled message remain editable after printing.',
+      'Routes through permanent /r/:code redirect to wa.me. Unlock or use Dynamic mode to update phone or pre-filled message.',
   },
   WIFI: {
     type: 'WIFI',
     label: 'Wi-Fi',
-    shortDesc: 'Auto-join a wireless network',
+    shortDesc: 'Share wireless network credentials',
     defaultMode: 'STATIC',
-    allowedModes: ['STATIC'],
+    allowedModes: ['DYNAMIC', 'STATIC'],
     capabilityNote:
-      'Direct payload (Static): iOS/Android cameras require WIFI: credentials encoded directly in the matrix; credentials cannot be updated via redirect.',
+      'Opens a mobile Wi-Fi credentials card with 1-tap password copy & direct join QR so credentials can be updated anytime when Dynamic/unlocked.',
   },
   LOCATION: {
     type: 'LOCATION',
     label: 'Google Maps Location',
     shortDesc: 'Open coordinates or place pin',
     defaultMode: 'DYNAMIC',
-    allowedModes: ['DYNAMIC'],
+    allowedModes: ['DYNAMIC', 'STATIC'],
     capabilityNote:
-      'Dynamic redirect to Google Maps; coordinates or place links can be updated anytime.',
+      'Redirects via permanent /r/:code URL to Google Maps; update coordinates or store location anytime in Dynamic mode.',
   },
   VCARD: {
     type: 'VCARD',
@@ -249,24 +316,33 @@ export const QR_TYPE_METADATA: Record<QRType, QRTypeMetadata> = {
     defaultMode: 'DYNAMIC',
     allowedModes: ['DYNAMIC', 'STATIC'],
     capabilityNote:
-      'Dynamic mode opens a hosted contact card with 1-tap .vcf download (editable anytime). Static mode encodes raw VCARD offline (immutable).',
+      'Opens a mobile-friendly hosted contact card with 1-tap .vcf download; editable anytime in Dynamic mode or after ₹9 unlock.',
   },
   SOCIAL: {
     type: 'SOCIAL',
     label: 'Social Media Links',
     shortDesc: 'Link to social profiles or channels',
     defaultMode: 'DYNAMIC',
-    allowedModes: ['DYNAMIC'],
+    allowedModes: ['DYNAMIC', 'STATIC'],
     capabilityNote:
-      'Dynamic redirect to your social profile; switch channels or handles without reprinting.',
+      'Permanent redirect to your social profile; swap channels or handles anytime without reprinting.',
   },
   PDF: {
     type: 'PDF',
     label: 'PDF & Document Links',
     shortDesc: 'Share hosted PDFs or documents',
     defaultMode: 'DYNAMIC',
-    allowedModes: ['DYNAMIC'],
+    allowedModes: ['DYNAMIC', 'STATIC'],
     capabilityNote:
-      'Dynamic redirect to uploaded PDF or document URL; replace the file anytime while keeping the printed QR unchanged.',
+      'Permanent redirect to an uploaded PDF or document link; replace the PDF anytime when Dynamic/unlocked.',
+  },
+  MULTILINK: {
+    type: 'MULTILINK',
+    label: 'Multi-Link Page',
+    shortDesc: 'Mini landing page with multiple links',
+    defaultMode: 'DYNAMIC',
+    allowedModes: ['DYNAMIC', 'STATIC'],
+    capabilityNote:
+      'Hosted mobile link-in-bio page with customizable buttons and branding; update links anytime in Dynamic mode.',
   },
 };

@@ -9,6 +9,12 @@ import {
   type QRDesignConfig,
 } from '@qr-platform/shared';
 import { DashboardShell } from '@/components/layout/DashboardShell';
+import {
+  AdvancedQrOptions,
+  createEmptyAdvancedState,
+  toRoutingRules,
+  type AdvancedQrControlsState,
+} from '@/components/qr/AdvancedQrOptions';
 import { LiveQrPreview } from '@/components/qr/LiveQrPreview';
 import { QrDesignCustomizer } from '@/components/qr/QrDesignCustomizer';
 import { useAuth } from '@/components/ui/AuthProvider';
@@ -16,10 +22,20 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import type { QrCodeDto } from '@/types/api';
 
+function toDatetimeLocalValue(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
 export default function EditQrDesignPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, entitlements, isLoading: authLoading } = useAuth();
   const { toast } = useToast();
   const qrId = params?.id ?? '';
 
@@ -28,6 +44,8 @@ export default function EditQrDesignPage() {
   const [description, setDescription] = useState('');
   const [design, setDesign] = useState<QRDesignConfig>(DEFAULT_QR_DESIGN_CONFIG);
   const [logoStorageKey, setLogoStorageKey] = useState<string | null>(null);
+  const [advanced, setAdvanced] = useState<AdvancedQrControlsState>(createEmptyAdvancedState);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -41,6 +59,17 @@ export default function EditQrDesignPage() {
         setTitle(data.title);
         setDescription(data.description);
         setDesign(data.designConfig);
+        setAdvanced({
+          customSlug: data.customSlug ?? '',
+          password: '',
+          clearPassword: false,
+          activeFrom: toDatetimeLocalValue(data.activeFrom),
+          expiresAt: toDatetimeLocalValue(data.expiresAt),
+          maxScans: data.maxScans ? String(data.maxScans) : '',
+          androidUrl: data.routingRules?.androidUrl ?? '',
+          iosUrl: data.routingRules?.iosUrl ?? '',
+          desktopUrl: data.routingRules?.desktopUrl ?? '',
+        });
       } catch (err) {
         setErrorMsg(err instanceof ApiClientError ? err.message : 'Unable to load QR code');
       } finally {
@@ -55,15 +84,30 @@ export default function EditQrDesignPage() {
     setSaving(true);
     setErrorMsg(null);
     try {
-      await apiClient.patch<QrCodeDto>(`/qr-codes/${qr.id}`, {
+      const body: Record<string, unknown> = {
         title: title.trim(),
         description: description.trim(),
         designConfig: design,
-        ...(logoStorageKey !== null ? { logoStorageKey } : {}),
-      });
+        activeFrom: advanced.activeFrom ? new Date(advanced.activeFrom).toISOString() : null,
+        expiresAt: advanced.expiresAt ? new Date(advanced.expiresAt).toISOString() : null,
+        maxScans: advanced.maxScans ? Number(advanced.maxScans) : null,
+        routingRules: toRoutingRules(advanced),
+      };
+
+      if (logoStorageKey !== null) body.logoStorageKey = logoStorageKey;
+      if (entitlements?.features.customSlugEnabled) {
+        body.customSlug = advanced.customSlug.trim() || null;
+      }
+      if (advanced.clearPassword) {
+        body.password = null;
+      } else if (advanced.password.trim()) {
+        body.password = advanced.password.trim();
+      }
+
+      await apiClient.patch<QrCodeDto>(`/qr-codes/${qr.id}`, body);
       toast({
-        title: 'QR design & metadata updated',
-        description: 'Permanent QR URL and short code remain unchanged.',
+        title: 'QR design & settings updated',
+        description: 'Visual styling and routing settings saved.',
         variant: 'success',
       });
       router.push(`/dashboard/qr/${qr.id}`);
@@ -87,8 +131,10 @@ export default function EditQrDesignPage() {
   if (!qr) {
     return (
       <DashboardShell>
-        <div className="rounded-2xl border border-rose-200 bg-white p-8 text-center">
-          <p className="text-sm font-semibold text-rose-600">{errorMsg ?? 'QR not found'}</p>
+        <div className="rounded-2xl border border-rose-200 bg-white p-8 text-center dark:border-rose-900 dark:bg-slate-900">
+          <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">
+            {errorMsg ?? 'QR not found'}
+          </p>
         </div>
       </DashboardShell>
     );
@@ -99,26 +145,32 @@ export default function EditQrDesignPage() {
       <div className="mb-6">
         <Link
           href={`/dashboard/qr/${qr.id}`}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to QR Details
         </Link>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
-          Edit QR Design &amp; Metadata
+        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          Edit QR Design &amp; Controls
         </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Update the visual styling, logo, frame, or title while keeping the encoded URL{' '}
-          <code className="font-mono text-indigo-700">/r/{qr.shortCode}</code> intact.
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          Update the visual styling, schedule, password, or device routing for{' '}
+          <code className="font-mono text-indigo-700 dark:text-indigo-400">
+            /r/{qr.customSlug || qr.shortCode}
+          </code>
+          .
         </p>
       </div>
 
       <form onSubmit={handleSave} className="grid grid-cols-1 gap-8 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
-            <h2 className="text-base font-bold text-slate-900">Details</h2>
+          <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">Details</h2>
             <div>
-              <label htmlFor="edit-title" className="block text-sm font-medium text-slate-700">
+              <label
+                htmlFor="edit-title"
+                className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+              >
                 QR Title *
               </label>
               <input
@@ -128,11 +180,14 @@ export default function EditQrDesignPage() {
                 maxLength={160}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
             <div>
-              <label htmlFor="edit-desc" className="block text-sm font-medium text-slate-700">
+              <label
+                htmlFor="edit-desc"
+                className="block text-sm font-medium text-slate-700 dark:text-slate-300"
+              >
                 Description
               </label>
               <textarea
@@ -141,10 +196,18 @@ export default function EditQrDesignPage() {
                 maxLength={1000}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
           </section>
+
+          <AdvancedQrOptions
+            value={advanced}
+            onChange={setAdvanced}
+            canUseCustomSlug={Boolean(entitlements?.features.customSlugEnabled)}
+            hasExistingPassword={qr.hasPassword}
+            isEditMode
+          />
 
           <QrDesignCustomizer
             design={design}
@@ -154,7 +217,7 @@ export default function EditQrDesignPage() {
           />
 
           {errorMsg ? (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
               {errorMsg}
             </div>
           ) : null}
@@ -162,7 +225,7 @@ export default function EditQrDesignPage() {
           <div className="flex justify-end gap-3">
             <Link
               href={`/dashboard/qr/${qr.id}`}
-              className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               Cancel
             </Link>
@@ -182,8 +245,8 @@ export default function EditQrDesignPage() {
         </div>
 
         <div className="lg:col-span-5">
-          <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-6">
-            <h2 className="mb-4 text-sm font-bold uppercase tracking-wider text-slate-500">
+          <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="mb-4 text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Live Updated Preview
             </h2>
             <LiveQrPreview payload={qr.encodedPayload} designConfig={design} />

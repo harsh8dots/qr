@@ -13,6 +13,7 @@ import {
   UserCircle2,
   AlertCircle,
 } from 'lucide-react';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { getPublicApiBase } from '@/lib/api-client';
 
 interface PublicVCardResponse {
@@ -72,7 +73,7 @@ export default function HostedVCardPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-slate-950">
         <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
       </div>
     );
@@ -80,11 +81,15 @@ export default function HostedVCardPage() {
 
   if (error || !data) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-slate-950">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <AlertCircle className="mx-auto h-10 w-10 text-amber-500" />
-          <h1 className="mt-4 text-xl font-bold text-slate-900">Contact Card Unavailable</h1>
-          <p className="mt-2 text-sm text-slate-600">{error ?? 'This QR code could not be loaded.'}</p>
+          <h1 className="mt-4 text-xl font-bold text-slate-900 dark:text-white">
+            Contact Card Unavailable
+          </h1>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+            {error ?? 'This QR code could not be loaded.'}
+          </p>
         </div>
       </div>
     );
@@ -95,8 +100,11 @@ export default function HostedVCardPage() {
   const vcfHref = `${apiBase}/public/qr/${encodeURIComponent(data.shortCode)}/vcard.vcf`;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-slate-100 to-slate-50 p-4">
-      <main className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-lg">
+    <div className="relative flex min-h-screen items-center justify-center bg-gradient-to-b from-slate-100 to-slate-50 p-4 dark:from-slate-950 dark:to-slate-900">
+      <div className="absolute right-4 top-4">
+        <ThemeToggle compact />
+      </div>
+      <main className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900">
         <div className="bg-indigo-600 px-6 pb-8 pt-10 text-center text-white">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white/15">
             <UserCircle2 className="h-10 w-10 text-white" />
@@ -122,9 +130,9 @@ export default function HostedVCardPage() {
             {c.phone ? (
               <a
                 href={`tel:${c.phone}`}
-                className="flex items-center gap-3 rounded-xl border border-slate-200 p-3.5 text-sm text-slate-800 transition hover:bg-slate-50"
+                className="flex items-center gap-3 rounded-xl border border-slate-200 p-3.5 text-sm text-slate-800 transition hover:bg-slate-50 dark:border-slate-800 dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                <Phone className="h-4 w-4 shrink-0 text-indigo-600" />
+                <Phone className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                 <span className="truncate font-medium">{c.phone}</span>
               </a>
             ) : null}
@@ -132,9 +140,9 @@ export default function HostedVCardPage() {
             {c.email ? (
               <a
                 href={`mailto:${c.email}`}
-                className="flex items-center gap-3 rounded-xl border border-slate-200 p-3.5 text-sm text-slate-800 transition hover:bg-slate-50"
+                className="flex items-center gap-3 rounded-xl border border-slate-200 p-3.5 text-sm text-slate-800 transition hover:bg-slate-50 dark:border-slate-800 dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                <Mail className="h-4 w-4 shrink-0 text-indigo-600" />
+                <Mail className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                 <span className="truncate font-medium">{c.email}</span>
               </a>
             ) : null}
@@ -144,22 +152,22 @@ export default function HostedVCardPage() {
                 href={c.website}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-3 rounded-xl border border-slate-200 p-3.5 text-sm text-slate-800 transition hover:bg-slate-50"
+                className="flex items-center gap-3 rounded-xl border border-slate-200 p-3.5 text-sm text-slate-800 transition hover:bg-slate-50 dark:border-slate-800 dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                <Globe className="h-4 w-4 shrink-0 text-indigo-600" />
+                <Globe className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                 <span className="truncate font-medium">{c.website}</span>
               </a>
             ) : null}
 
             {c.organization ? (
-              <div className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3.5 text-sm text-slate-700">
+              <div className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3.5 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                 <Building2 className="h-4 w-4 shrink-0 text-slate-400" />
                 <span>{c.organization}</span>
               </div>
             ) : null}
 
             {c.address ? (
-              <div className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3.5 text-sm text-slate-700">
+              <div className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3.5 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                 <MapPin className="h-4 w-4 shrink-0 text-slate-400" />
                 <span>{c.address}</span>
               </div>

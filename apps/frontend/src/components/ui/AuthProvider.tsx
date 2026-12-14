@@ -12,16 +12,18 @@ import type {
   AuthUser,
   SubscriptionInfo,
   UsageInfo,
+  UserEntitlementsDto,
 } from '@/types/api';
 
 interface AuthContextValue {
   user: AuthUser | null;
   subscription: SubscriptionInfo | null;
   usage: UsageInfo | null;
+  entitlements: UserEntitlementsDto | null;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (fullName: string, email: string, password: string) => Promise<void>;
-  loginWithGoogle: (idToken: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<AuthSessionPayload>;
+  register: (fullName: string, email: string, password: string) => Promise<AuthSessionPayload>;
+  loginWithGoogle: (idToken: string) => Promise<AuthSessionPayload>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -32,6 +34,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionInfo | null>(null);
   const [usage, setUsage] = useState<UsageInfo | null>(null);
+  const [entitlements, setEntitlements] = useState<UserEntitlementsDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const applySession = useCallback((payload: AuthSessionPayload) => {
@@ -39,6 +42,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(payload.user);
     setSubscription(payload.subscription);
     setUsage(payload.usage);
+    setEntitlements(payload.entitlements ?? null);
   }, []);
 
   const clearSession = useCallback(() => {
@@ -46,6 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setSubscription(null);
     setUsage(null);
+    setEntitlements(null);
   }, []);
 
   useEffect(() => {
@@ -80,6 +85,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         true
       );
       applySession(session);
+      return session;
     },
     [applySession]
   );
@@ -92,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         true
       );
       applySession(session);
+      return session;
     },
     [applySession]
   );
@@ -104,6 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         true
       );
       applySession(session);
+      return session;
     },
     [applySession]
   );
@@ -121,10 +129,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user: AuthUser;
       subscription: SubscriptionInfo | null;
       usage: UsageInfo;
+      entitlements: UserEntitlementsDto;
     }>('/auth/me');
     setUser(data.user);
     setSubscription(data.subscription);
     setUsage(data.usage);
+    setEntitlements(data.entitlements ?? null);
   }, []);
 
   return (
@@ -133,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         subscription,
         usage,
+        entitlements,
         isLoading,
         login,
         register,

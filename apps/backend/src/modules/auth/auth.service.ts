@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { OAuth2Client } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
 import type { User } from '@prisma/client';
+import { ensurePlatformDefaults } from '../../config/bootstrap';
 import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
 import {
@@ -11,6 +12,7 @@ import {
   ForbiddenError,
   UnauthorizedError,
 } from '../../utils/errors';
+import { getUserEntitlements } from '../billing/entitlement.service';
 
 const BCRYPT_ROUNDS = 12;
 const googleClient = env.GOOGLE_CLIENT_ID ? new OAuth2Client(env.GOOGLE_CLIENT_ID) : null;
@@ -55,6 +57,8 @@ export function sanitizeUser(user: User) {
     authProvider: user.authProvider,
     role: user.role,
     emailVerified: user.emailVerified,
+    extraDynamicCredits: user.extraDynamicCredits,
+    preferredTheme: user.preferredTheme as 'light' | 'dark' | 'system',
     lastLoginAt: user.lastLoginAt,
     createdAt: user.createdAt,
   };
@@ -81,6 +85,7 @@ export async function registerUser(
   input: { fullName: string; email: string; password: string },
   userAgent?: string
 ) {
+  await ensurePlatformDefaults();
   const normalizedEmail = input.email.trim().toLowerCase();
   const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (existing) {
@@ -89,7 +94,11 @@ export async function registerUser(
 
   const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
   const periodStart = new Date();
-  const periodEnd = new Date(periodStart.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const periodEnd = new Date(periodStart.getTime() + 36500 * 24 * 60 * 60 * 1000);
+  const [freePlan, billingSettings] = await Promise.all([
+    prisma.subscriptionPlan.findUnique({ where: { slug: 'free' } }),
+    prisma.billingSetting.findUnique({ where: { id: 1 } }),
+  ]);
 
   const user = await prisma.$transaction(async (tx) => {
     const createdUser = await tx.user.create({
@@ -105,10 +114,12 @@ export async function registerUser(
     await tx.subscription.create({
       data: {
         userId: createdUser.id,
+        planId: freePlan?.id ?? null,
         planTier: 'FREE',
         status: 'ACTIVE',
-        maxDynamicQrs: 25,
-        maxMonthlyScans: 10000,
+        maxDynamicQrs: billingSettings?.freeDynamicQrLimit ?? freePlan?.maxDynamicQrs ?? 10,
+        maxMonthlyScans: 100000,
+        analyticsEnabled: false,
         currentPeriodStart: periodStart,
         currentPeriodEnd: periodEnd,
       },
@@ -125,6 +136,7 @@ export async function registerUser(
     user: profile.user,
     subscription: profile.subscription,
     usage: profile.usage,
+    entitlements: profile.entitlements,
     accessToken,
     refreshToken,
   };
@@ -168,12 +180,14 @@ export async function loginUser(
     user: profile.user,
     subscription: profile.subscription,
     usage: profile.usage,
+    entitlements: profile.entitlements,
     accessToken,
     refreshToken,
   };
 }
 
 export async function authenticateWithGoogle(idToken: string, userAgent?: string) {
+  await ensurePlatformDefaults();
   if (!googleClient || !env.GOOGLE_CLIENT_ID) {
     throw new BadRequestError('Google authentication is not configured on this server');
   }
@@ -206,7 +220,11 @@ export async function authenticateWithGoogle(idToken: string, userAgent?: string
 
   if (!user) {
     const periodStart = new Date();
-    const periodEnd = new Date(periodStart.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const periodEnd = new Date(periodStart.getTime() + 36500 * 24 * 60 * 60 * 1000);
+    const [freePlan, billingSettings] = await Promise.all([
+      prisma.subscriptionPlan.findUnique({ where: { slug: 'free' } }),
+      prisma.billingSetting.findUnique({ where: { id: 1 } }),
+    ]);
 
     user = await prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
@@ -224,10 +242,12 @@ export async function authenticateWithGoogle(idToken: string, userAgent?: string
       await tx.subscription.create({
         data: {
           userId: created.id,
+          planId: freePlan?.id ?? null,
           planTier: 'FREE',
           status: 'ACTIVE',
-          maxDynamicQrs: 25,
-          maxMonthlyScans: 10000,
+          maxDynamicQrs: billingSettings?.freeDynamicQrLimit ?? freePlan?.maxDynamicQrs ?? 10,
+          maxMonthlyScans: 100000,
+          analyticsEnabled: false,
           currentPeriodStart: periodStart,
           currentPeriodEnd: periodEnd,
         },
@@ -261,6 +281,7 @@ export async function authenticateWithGoogle(idToken: string, userAgent?: string
     user: profile.user,
     subscription: profile.subscription,
     usage: profile.usage,
+    entitlements: profile.entitlements,
     accessToken,
     refreshToken,
   };
@@ -320,6 +341,7 @@ export async function refreshAuthSession(rawRefreshToken: string | undefined, us
     user: profile.user,
     subscription: profile.subscription,
     usage: profile.usage,
+    entitlements: profile.entitlements,
     accessToken,
     refreshToken: newRawToken,
   };
@@ -334,6 +356,17 @@ export async function revokeRefreshToken(rawRefreshToken: string | undefined): P
   });
 }
 
+export async function updateUserThemePreference(
+  userId: string,
+  preferredTheme: 'light' | 'dark' | 'system'
+) {
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: { preferredTheme },
+  });
+  return sanitizeUser(updated);
+}
+
 export async function getUserProfileWithSubscription(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -342,39 +375,43 @@ export async function getUserProfileWithSubscription(userId: string) {
     throw new UnauthorizedError('User not found');
   }
 
-  const subscription = await prisma.subscription.findFirst({
-    where: { userId, status: { in: ['ACTIVE', 'TRIALING'] } },
-    orderBy: { createdAt: 'desc' },
-  });
-
-  const dynamicQrCount = await prisma.qrCode.count({
-    where: { userId, qrMode: 'DYNAMIC' },
-  });
-
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const monthlyScans = await prisma.qrScanLog.count({
-    where: {
-      qrCode: { userId },
-      scannedAt: { gte: thirtyDaysAgo },
-    },
-  });
+  const [subscription, entitlements, monthlyScans] = await Promise.all([
+    prisma.subscription.findFirst({
+      where: { userId, status: { in: ['ACTIVE', 'TRIALING', 'PAST_DUE'] } },
+      include: { plan: true },
+      orderBy: [{ currentPeriodEnd: 'desc' }, { createdAt: 'desc' }],
+    }),
+    getUserEntitlements(userId),
+    prisma.qrScanLog.count({
+      where: {
+        qrCode: { userId },
+        scannedAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+      },
+    }),
+  ]);
 
   return {
     user: sanitizeUser(user),
     subscription: subscription
       ? {
           id: subscription.id,
+          planId: subscription.planId,
+          planSlug: subscription.plan?.slug ?? subscription.planTier.toLowerCase(),
+          planName: subscription.plan?.name ?? subscription.planTier,
           planTier: subscription.planTier,
           status: subscription.status,
           maxDynamicQrs: subscription.maxDynamicQrs,
           maxMonthlyScans: subscription.maxMonthlyScans,
+          analyticsEnabled: entitlements.canAccessAnalytics,
           currentPeriodStart: subscription.currentPeriodStart,
           currentPeriodEnd: subscription.currentPeriodEnd,
         }
       : null,
     usage: {
-      dynamicQrCount,
+      dynamicQrCount: entitlements.dynamicQrCount,
+      staticQrCount: entitlements.staticQrCount,
       monthlyScans,
     },
+    entitlements,
   };
 }

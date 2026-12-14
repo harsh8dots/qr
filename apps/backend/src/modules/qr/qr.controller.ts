@@ -4,8 +4,10 @@ import { qrModeSchema, qrStatusSchema, qrTypeSchema } from '@qr-platform/shared'
 import { UnauthorizedError } from '../../utils/errors';
 import type { ExportFormat } from './qr.export';
 import {
+  createBulkQrCodes,
   createQrCode,
   deleteQrCode,
+  exportBulkQrZip,
   exportQrCodeAsset,
   getQrCodeById,
   getQrDestinationHistory,
@@ -29,7 +31,17 @@ const listQuerySchema = z.object({
 });
 
 const exportQuerySchema = z.object({
-  format: z.enum(['png', 'svg', 'pdf']).default('png'),
+  format: z.enum(['png', 'svg', 'webp', 'pdf']).default('png'),
+  size: z.coerce.number().int().min(256).max(4096).default(1024),
+});
+
+const bulkCreateSchema = z.object({
+  items: z.array(z.record(z.unknown())).min(1).max(50),
+});
+
+const bulkZipSchema = z.object({
+  qrIds: z.array(z.string().uuid()).min(1).max(50),
+  format: z.enum(['png', 'svg', 'webp', 'pdf']).default('png'),
   size: z.coerce.number().int().min(256).max(4096).default(1024),
 });
 
@@ -49,6 +61,24 @@ export async function handleCreateQrCode(req: Request, res: Response): Promise<v
   const userId = getUserId(req);
   const created = await createQrCode(userId, req.body);
   res.status(201).json({ success: true, data: created });
+}
+
+export async function handleCreateBulkQrCodes(req: Request, res: Response): Promise<void> {
+  const userId = getUserId(req);
+  const body = bulkCreateSchema.parse(req.body);
+  const result = await createBulkQrCodes(userId, body.items);
+  res.status(201).json({ success: true, data: result });
+}
+
+export async function handleBulkZipDownload(req: Request, res: Response): Promise<void> {
+  const userId = getUserId(req);
+  const body = bulkZipSchema.parse(req.body);
+  const zipBuffer = await exportBulkQrZip(userId, body.qrIds, body.format, body.size);
+
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', 'attachment; filename="qrforge-bulk-export.zip"');
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).send(zipBuffer);
 }
 
 export async function handleGetQrCode(req: Request, res: Response): Promise<void> {
@@ -97,7 +127,8 @@ export async function handleImageQrCode(req: Request, res: Response): Promise<vo
   const userId = getUserId(req);
   const id = uuidParamSchema.parse(req.params.id);
   const query = exportQuerySchema.parse(req.query);
-  const format: ExportFormat = query.format === 'svg' ? 'svg' : 'png';
+  const format: ExportFormat =
+    query.format === 'svg' ? 'svg' : query.format === 'webp' ? 'webp' : 'png';
   const exported = await exportQrCodeAsset(userId, id, format, query.size);
 
   res.setHeader('Content-Type', exported.contentType);

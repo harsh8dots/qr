@@ -94,9 +94,12 @@ export function GoogleSignInButton({
 
   if (!clientId) {
     return (
-      <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-3 text-center text-xs text-slate-500">
+      <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-3 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-400">
         Google Sign-In unavailable in local env (set{' '}
-        <code className="font-mono text-slate-700">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code> to enable)
+        <code className="font-mono text-slate-700 dark:text-slate-300">
+          NEXT_PUBLIC_GOOGLE_CLIENT_ID
+        </code>{' '}
+        to enable)
       </div>
     );
   }
