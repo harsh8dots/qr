@@ -175,6 +175,22 @@ describe('API Auth, Security Guards & Upload Validation', () => {
     { expiresIn: '5m' }
   );
 
+  it('allows CORS for https://easeqr.netlify.app and blocks untrusted origins', async () => {
+    const allowedRes = await request(app)
+      .options('/api/v1/auth/login')
+      .set('Origin', 'https://easeqr.netlify.app')
+      .set('Access-Control-Request-Method', 'POST');
+    expect(allowedRes.status).toBe(204);
+    expect(allowedRes.headers['access-control-allow-origin']).toBe('https://easeqr.netlify.app');
+    expect(allowedRes.headers['access-control-allow-credentials']).toBe('true');
+
+    const blockedRes = await request(app)
+      .options('/api/v1/auth/login')
+      .set('Origin', 'https://untrusted.example.com')
+      .set('Access-Control-Request-Method', 'POST');
+    expect(blockedRes.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
   it('blocks unauthenticated requests to protected endpoints', async () => {
     const res1 = await request(app).get('/api/v1/qr-codes');
     expect(res1.status).toBe(401);

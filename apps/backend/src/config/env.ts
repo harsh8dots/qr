@@ -10,8 +10,17 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  FRONTEND_URL: z.string().url().default('http://localhost:3000'),
-  QR_REDIRECT_BASE_URL: z.string().url().default('http://localhost:4000'),
+  FRONTEND_URL: z
+    .string()
+    .url()
+    .default('http://localhost:3000')
+    .transform((url) => url.replace(/\/+$/, '')),
+  CORS_ORIGINS: z.string().optional().default(''),
+  QR_REDIRECT_BASE_URL: z
+    .string()
+    .url()
+    .default('http://localhost:4000')
+    .transform((url) => url.replace(/\/+$/, '')),
   DATABASE_URL: z
     .string()
     .min(1)

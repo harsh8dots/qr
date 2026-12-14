@@ -12,8 +12,21 @@ import { qrRouter } from './modules/qr/qr.routes';
 import { publicQrRouter, redirectRouter } from './modules/redirect/redirect.routes';
 import { storageRouter } from './modules/storage/storage.routes';
 
+function buildAllowedCorsOrigins(): Set<string> {
+  const origins = new Set<string>([
+    env.FRONTEND_URL.replace(/\/+$/, ''),
+    'https://easeqr.netlify.app',
+  ]);
+  for (const extra of env.CORS_ORIGINS.split(',')) {
+    const cleaned = extra.trim().replace(/\/+$/, '');
+    if (cleaned) origins.add(cleaned);
+  }
+  return origins;
+}
+
 export function createApp() {
   const app = express();
+  const allowedCorsOrigins = buildAllowedCorsOrigins();
 
   // Trust reverse proxy headers (Nginx / Cloudflare / Render / Vercel) for client IP & protocol
   app.set('trust proxy', 1);
@@ -26,7 +39,14 @@ export function createApp() {
 
   app.use(
     cors({
-      origin: env.FRONTEND_URL,
+      origin(requestOrigin, callback) {
+        if (!requestOrigin) {
+          callback(null, true);
+          return;
+        }
+        const normalized = requestOrigin.replace(/\/+$/, '');
+        callback(null, allowedCorsOrigins.has(normalized));
+      },
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization'],
