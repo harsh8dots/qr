@@ -44,7 +44,7 @@ export function serializeQrCode(qr: QrWithCurrentDest) {
     qrType: qr.qrType as QRType,
     title: qr.title,
     description: qr.description ?? '',
-    encodedPayload: qr.encodedPayload,
+    encodedPayload: permanentUrl ?? qr.encodedPayload,
     permanentUrl,
     staticStructuredData: qr.staticStructuredData,
     status: qr.status,
@@ -468,7 +468,7 @@ export async function exportQrCodeAsset(
 
   const rendered = await renderQrExport({
     title: qr.title,
-    encodedPayload: qr.encodedPayload,
+    encodedPayload: permanentUrl ?? qr.encodedPayload,
     permanentUrl,
     designConfig: qr.designConfig as Partial<QRDesignConfig>,
     logoStorageKey: qr.logoStorageKey,
