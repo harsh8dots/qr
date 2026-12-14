@@ -1,5 +1,9 @@
-const API_BASE =
-  (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/+$/, '');
+const DEFAULT_API_BASE =
+  process.env.NODE_ENV === 'production'
+    ? 'https://qr-djcp.onrender.com/api/v1'
+    : 'http://localhost:4000/api/v1';
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? DEFAULT_API_BASE).replace(/\/+$/, '');
 
 export class ApiClientError extends Error {
   public readonly status: number;

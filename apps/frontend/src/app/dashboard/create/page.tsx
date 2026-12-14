@@ -68,8 +68,12 @@ export default function CreateQrPage() {
   const [copied, setCopied] = useState(false);
 
   const meta = QR_TYPE_METADATA[qrType];
+  const defaultRedirectBase =
+    process.env.NODE_ENV === 'production'
+      ? 'https://qr-djcp.onrender.com'
+      : 'http://localhost:4000';
   const redirectBase = (
-    process.env.NEXT_PUBLIC_REDIRECT_BASE_URL ?? 'http://localhost:4000'
+    process.env.NEXT_PUBLIC_REDIRECT_BASE_URL ?? defaultRedirectBase
   ).replace(/\/+$/, '');
 
   function handleSelectType(nextType: QRType) {
