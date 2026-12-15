@@ -68,9 +68,31 @@ export async function launchRazorpayCheckout(
     amountPaise: number;
     currency: string;
     keyId: string | null;
+    demoMode?: boolean;
     description: string;
     prefill: { name: string; email: string };
   }>('/billing/razorpay/create-order', orderInput);
+
+  if (order.demoMode) {
+    const confirmed = window.confirm(
+      `Sandbox Demo Payment\n\nItem: ${order.description}\nAmount: ${formatInrFromPaise(
+        order.amountPaise
+      )}\n\nClick OK to simulate a successful payment, or Cancel to abort.`
+    );
+    if (!confirmed) {
+      await apiClient
+        .post('/billing/razorpay/fail', {
+          razorpayOrderId: order.razorpayOrderId,
+          reason: 'Demo checkout cancelled by user',
+        })
+        .catch(() => undefined);
+      return null;
+    }
+
+    return apiClient.post<CheckoutResult>('/billing/razorpay/demo-complete', {
+      razorpayOrderId: order.razorpayOrderId,
+    });
+  }
 
   const keyId = order.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '';
   if (!keyId) {

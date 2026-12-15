@@ -54,6 +54,7 @@ const envSchema = z.object({
   RAZORPAY_KEY_ID: z.string().optional().default(''),
   RAZORPAY_KEY_SECRET: z.string().optional().default(''),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),
+  RAZORPAY_DEMO_MODE: z.enum(['true', 'false']).optional().default('false'),
 
   STORAGE_PROVIDER: z.enum(['local', 's3', 'cloudinary']).default('local'),
   LOCAL_UPLOAD_DIR: z.string().default('uploads'),

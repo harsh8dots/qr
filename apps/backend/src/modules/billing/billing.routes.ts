@@ -4,6 +4,7 @@ import { requireAuth } from '../../middleware/auth';
 import { apiRateLimiter } from '../../middleware/rate-limiters';
 import { asyncHandler, UnauthorizedError } from '../../utils/errors';
 import {
+  completeDemoRazorpayPayment,
   createRazorpayOrder,
   getUserBillingStatus,
   listPublicPlansAndSettings,
@@ -80,6 +81,16 @@ billingRouter.post(
     const input = failPaymentSchema.parse(req.body);
     const tx = await markRazorpayOrderFailed(req.auth.userId, input.razorpayOrderId, input.reason);
     res.status(200).json({ success: true, data: tx });
+  })
+);
+
+billingRouter.post(
+  '/razorpay/demo-complete',
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.auth?.userId) throw new UnauthorizedError();
+    const { razorpayOrderId } = z.object({ razorpayOrderId: z.string().min(1) }).parse(req.body);
+    const data = await completeDemoRazorpayPayment(req.auth.userId, razorpayOrderId);
+    res.status(200).json({ success: true, data });
   })
 );
 

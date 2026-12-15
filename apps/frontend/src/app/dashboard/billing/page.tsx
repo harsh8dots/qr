@@ -23,7 +23,7 @@ import type {
 } from '@/types/api';
 
 export default function BillingPage() {
-  const { refreshProfile } = useAuth();
+  const { user, isLoading: authLoading, refreshProfile } = useAuth();
   const { toast } = useToast();
 
   const [plansData, setPlansData] = useState<PublicPlansResponse | null>(null);
@@ -53,6 +53,7 @@ export default function BillingPage() {
   }, [toast]);
 
   useEffect(() => {
+    if (authLoading || !user) return;
     let active = true;
     void Promise.resolve().then(() => {
       if (active) return loadBilling();
@@ -60,7 +61,7 @@ export default function BillingPage() {
     return () => {
       active = false;
     };
-  }, [loadBilling]);
+  }, [authLoading, user, loadBilling]);
 
   async function handlePlanPurchase(plan: SubscriptionPlanDto) {
     setProcessingKey(plan.id);

@@ -241,6 +241,12 @@ describe('API Auth, Security Guards & Upload Validation', () => {
       .get('/api/v1/admin/overview')
       .set('Authorization', `Bearer ${validToken}`);
     expect(adminForbidden.status).toBe(403);
+
+    const demoBlocked = await request(app)
+      .post('/api/v1/billing/razorpay/demo-complete')
+      .set('Authorization', `Bearer ${validToken}`)
+      .send({ razorpayOrderId: 'order_demo_123' });
+    expect(demoBlocked.status).toBe(400);
   });
 
   it('rejects malformed UUIDs cleanly with 400 instead of 500', async () => {

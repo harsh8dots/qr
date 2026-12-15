@@ -21,10 +21,25 @@ export interface RazorpayOrderGateway {
   }): Promise<{ id: string }>;
 }
 
+function extractRazorpayErrorMessage(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const e = err as {
+      error?: { description?: string; reason?: string; code?: string };
+      description?: string;
+      message?: string;
+    };
+    if (e.error?.description) return e.error.description;
+    if (e.error?.reason) return e.error.reason;
+    if (e.description) return e.description;
+    if (e.message) return e.message;
+  }
+  return 'Order creation failed on Razorpay';
+}
+
 function getDefaultRazorpayGateway(): RazorpayOrderGateway {
   if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
     throw new BadRequestError(
-      'Razorpay payment gateway is not configured on this server (missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET)'
+      'Razorpay is not configured (missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET). Set valid Razorpay API keys or enable RAZORPAY_DEMO_MODE=true for sandbox testing.'
     );
   }
   const instance = new Razorpay({
@@ -33,13 +48,20 @@ function getDefaultRazorpayGateway(): RazorpayOrderGateway {
   });
   return {
     createOrder: async (params) => {
-      const order = await instance.orders.create({
-        amount: params.amount,
-        currency: params.currency,
-        receipt: params.receipt,
-        notes: params.notes,
-      });
-      return { id: order.id };
+      try {
+        const order = await instance.orders.create({
+          amount: params.amount,
+          currency: params.currency,
+          receipt: params.receipt,
+          notes: params.notes,
+        });
+        return { id: order.id };
+      } catch (err) {
+        const detail = extractRazorpayErrorMessage(err);
+        throw new BadRequestError(
+          `Razorpay error: ${detail}. Check your RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET or set RAZORPAY_DEMO_MODE=true to simulate checkout.`
+        );
+      }
     },
   };
 }
@@ -177,20 +199,22 @@ export async function createRazorpayOrder(
     metadata = { quantity: qty };
   }
 
-  const gateway = gatewayOverride ?? getDefaultRazorpayGateway();
+  const isDemoMode = !gatewayOverride && env.RAZORPAY_DEMO_MODE === 'true';
   const receipt = `qrf_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
-  const order = await gateway.createOrder({
-    amount: amountPaise,
-    currency,
-    receipt,
-    notes: {
-      userId,
-      purpose: input.purpose,
-      ...(planId ? { planId } : {}),
-      ...(qrCodeId ? { qrCodeId } : {}),
-    },
-  });
+  const order = isDemoMode
+    ? { id: `order_demo_${Date.now()}_${crypto.randomBytes(4).toString('hex')}` }
+    : await (gatewayOverride ?? getDefaultRazorpayGateway()).createOrder({
+        amount: amountPaise,
+        currency,
+        receipt,
+        notes: {
+          userId,
+          purpose: input.purpose,
+          ...(planId ? { planId } : {}),
+          ...(qrCodeId ? { qrCodeId } : {}),
+        },
+      });
 
   const tx = await prisma.paymentTransaction.create({
     data: {
@@ -212,6 +236,7 @@ export async function createRazorpayOrder(
     amountPaise,
     currency,
     keyId: env.RAZORPAY_KEY_ID || null,
+    demoMode: isDemoMode,
     purpose: input.purpose,
     description,
     prefill: {
@@ -379,6 +404,37 @@ export async function verifyAndCaptureRazorpayPayment(
 
   const entitlements = await getUserEntitlements(userId);
 
+  return {
+    verified: true,
+    alreadyProcessed: result.alreadyProcessed,
+    transaction: result.transaction,
+    entitlements,
+  };
+}
+
+export async function completeDemoRazorpayPayment(userId: string, razorpayOrderId: string) {
+  if (env.RAZORPAY_DEMO_MODE !== 'true') {
+    throw new BadRequestError('Demo payment mode is disabled on this server');
+  }
+  if (!razorpayOrderId.startsWith('order_demo_')) {
+    throw new BadRequestError('Invalid demo order ID');
+  }
+
+  const existing = await prisma.paymentTransaction.findFirst({
+    where: { razorpayOrderId, userId },
+  });
+  if (!existing) {
+    throw new NotFoundError('Payment order not found');
+  }
+
+  const fakePaymentId = `pay_demo_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const result = await activatePaidTransaction({
+    razorpayOrderId,
+    razorpayPaymentId: fakePaymentId,
+    razorpaySignature: 'demo_mode_verified',
+  });
+
+  const entitlements = await getUserEntitlements(userId);
   return {
     verified: true,
     alreadyProcessed: result.alreadyProcessed,

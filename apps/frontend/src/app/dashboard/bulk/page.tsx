@@ -28,7 +28,7 @@ const SAMPLE_LINES = [
 ].join('\n');
 
 export default function BulkStudioPage() {
-  const { entitlements, refreshProfile } = useAuth();
+  const { user, entitlements, isLoading: authLoading, refreshProfile } = useAuth();
   const { toast } = useToast();
 
   const [csvText, setCsvText] = useState(SAMPLE_LINES);
@@ -57,6 +57,7 @@ export default function BulkStudioPage() {
   }, []);
 
   useEffect(() => {
+    if (authLoading || !user) return;
     let active = true;
     void Promise.resolve().then(() => {
       if (active) return loadExistingQrs();
@@ -64,7 +65,7 @@ export default function BulkStudioPage() {
     return () => {
       active = false;
     };
-  }, [loadExistingQrs]);
+  }, [authLoading, user, loadExistingQrs]);
 
   const bulkAllowed = Boolean(entitlements?.features.bulkEnabled);
 
