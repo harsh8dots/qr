@@ -244,6 +244,8 @@ export interface PublicPlansResponse {
     currency: string;
   };
   razorpayKeyId: string | null;
+  demoMode?: boolean;
+  razorpayConfigured?: boolean;
 }
 
 export interface PaymentTransactionDto {

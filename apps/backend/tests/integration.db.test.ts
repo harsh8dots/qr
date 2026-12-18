@@ -4,6 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { ensurePlatformDefaults } from '../src/config/bootstrap';
+import { env } from '../src/config/env';
 import { prisma } from '../src/config/prisma';
 import {
   createRazorpayOrder,
@@ -490,5 +491,50 @@ describe.skipIf(!RUN_DB_TESTS)('PostgreSQL End-to-End Platform Verification', ()
       });
     expect(createPlan.status).toBe(201);
     expect(createPlan.body.data.slug).toBe(`promo-${runId}`);
+  });
+
+  it('returns 400 when Razorpay is unconfigured and supports opt-in RAZORPAY_DEMO_MODE checkout', async () => {
+    const prevDemo = env.RAZORPAY_DEMO_MODE;
+    const prevKey = env.RAZORPAY_KEY_ID;
+    const prevSecret = env.RAZORPAY_KEY_SECRET;
+
+    try {
+      (env as { RAZORPAY_DEMO_MODE: 'true' | 'false' }).RAZORPAY_DEMO_MODE = 'false';
+      (env as { RAZORPAY_KEY_ID: string }).RAZORPAY_KEY_ID = '';
+      (env as { RAZORPAY_KEY_SECRET: string }).RAZORPAY_KEY_SECRET = '';
+
+      const plansUnconfigured = await request(app).get('/api/v1/plans');
+      expect(plansUnconfigured.status).toBe(200);
+      expect(plansUnconfigured.body.data.demoMode).toBe(false);
+      expect(plansUnconfigured.body.data.razorpayConfigured).toBe(false);
+
+      const missingKeyOrder = await request(app)
+        .post('/api/v1/billing/razorpay/create-order')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ purpose: 'DYNAMIC_CREDIT', quantity: 1 });
+      expect(missingKeyOrder.status).toBe(400);
+
+      (env as { RAZORPAY_DEMO_MODE: 'true' | 'false' }).RAZORPAY_DEMO_MODE = 'true';
+      const demoOrder = await request(app)
+        .post('/api/v1/billing/razorpay/create-order')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ purpose: 'DYNAMIC_CREDIT', quantity: 2 });
+      expect(demoOrder.status).toBe(201);
+      expect(demoOrder.body.data.demoMode).toBe(true);
+      expect(demoOrder.body.data.amountPaise).toBe(1800);
+      expect(demoOrder.body.data.razorpayOrderId).toMatch(/^order_demo_/);
+
+      const demoComplete = await request(app)
+        .post('/api/v1/billing/razorpay/demo-complete')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ razorpayOrderId: demoOrder.body.data.razorpayOrderId });
+      expect(demoComplete.status).toBe(200);
+      expect(demoComplete.body.data.verified).toBe(true);
+      expect(demoComplete.body.data.entitlements.extraDynamicCredits).toBeGreaterThanOrEqual(2);
+    } finally {
+      (env as { RAZORPAY_DEMO_MODE: 'true' | 'false' }).RAZORPAY_DEMO_MODE = prevDemo;
+      (env as { RAZORPAY_KEY_ID: string }).RAZORPAY_KEY_ID = prevKey;
+      (env as { RAZORPAY_KEY_SECRET: string }).RAZORPAY_KEY_SECRET = prevSecret;
+    }
   });
 });

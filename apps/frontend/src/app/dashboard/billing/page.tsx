@@ -30,6 +30,7 @@ export default function BillingPage() {
   const [statusData, setStatusData] = useState<BillingStatusDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [processingKey, setProcessingKey] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [creditQty, setCreditQty] = useState(1);
 
   const loadBilling = useCallback(async () => {
@@ -65,6 +66,7 @@ export default function BillingPage() {
 
   async function handlePlanPurchase(plan: SubscriptionPlanDto) {
     setProcessingKey(plan.id);
+    setCheckoutError(null);
     try {
       const result = await launchRazorpayCheckout({
         purpose: 'SUBSCRIPTION',
@@ -79,14 +81,16 @@ export default function BillingPage() {
         variant: 'success',
       });
     } catch (err) {
+      const message =
+        err instanceof ApiClientError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Unable to process payment';
+      setCheckoutError(message);
       toast({
         title: 'Payment failed',
-        description:
-          err instanceof ApiClientError
-            ? err.message
-            : err instanceof Error
-              ? err.message
-              : 'Unable to process payment',
+        description: message,
         variant: 'error',
       });
     } finally {
@@ -96,6 +100,7 @@ export default function BillingPage() {
 
   async function handleBuyCredits() {
     setProcessingKey('credits');
+    setCheckoutError(null);
     try {
       const result = await launchRazorpayCheckout({
         purpose: 'DYNAMIC_CREDIT',
@@ -109,14 +114,16 @@ export default function BillingPage() {
         variant: 'success',
       });
     } catch (err) {
+      const message =
+        err instanceof ApiClientError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Unable to complete purchase';
+      setCheckoutError(message);
       toast({
         title: 'Purchase failed',
-        description:
-          err instanceof ApiClientError
-            ? err.message
-            : err instanceof Error
-              ? err.message
-              : 'Unable to complete purchase',
+        description: message,
         variant: 'error',
       });
     } finally {
@@ -139,6 +146,19 @@ export default function BillingPage() {
             Powered by Razorpay. Upgrade for unlimited Dynamic QRs &amp; live analytics, or buy ₹
             {Math.round(perQrPaise / 100)} pay-per-QR credits anytime.
           </p>
+          {plansData?.demoMode ? (
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+              Sandbox Demo Payment Mode is active — checkout will simulate payments without charging real money.
+            </div>
+          ) : null}
+          {checkoutError ? (
+            <div
+              role="alert"
+              className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+            >
+              {checkoutError}
+            </div>
+          ) : null}
         </div>
 
         {loading ? (

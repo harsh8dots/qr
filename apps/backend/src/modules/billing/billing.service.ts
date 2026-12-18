@@ -37,15 +37,24 @@ function extractRazorpayErrorMessage(err: unknown): string {
 }
 
 function getDefaultRazorpayGateway(): RazorpayOrderGateway {
-  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+  const keyId = env.RAZORPAY_KEY_ID.trim();
+  const keySecret = env.RAZORPAY_KEY_SECRET.trim();
+  if (!keyId || !keySecret) {
     throw new BadRequestError(
       'Razorpay is not configured (missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET). Set valid Razorpay API keys or enable RAZORPAY_DEMO_MODE=true for sandbox testing.'
     );
   }
-  const instance = new Razorpay({
-    key_id: env.RAZORPAY_KEY_ID,
-    key_secret: env.RAZORPAY_KEY_SECRET,
-  });
+  let instance: Razorpay;
+  try {
+    instance = new Razorpay({
+      key_id: keyId,
+      key_secret: keySecret,
+    });
+  } catch (err) {
+    throw new BadRequestError(
+      `Invalid Razorpay client configuration: ${extractRazorpayErrorMessage(err)}`
+    );
+  }
   return {
     createOrder: async (params) => {
       try {
@@ -59,7 +68,7 @@ function getDefaultRazorpayGateway(): RazorpayOrderGateway {
       } catch (err) {
         const detail = extractRazorpayErrorMessage(err);
         throw new BadRequestError(
-          `Razorpay error: ${detail}. Check your RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET or set RAZORPAY_DEMO_MODE=true to simulate checkout.`
+          `Razorpay error: ${detail}. Replace dummy/invalid RAZORPAY_KEY_ID & RAZORPAY_KEY_SECRET with real Razorpay keys, or set RAZORPAY_DEMO_MODE=true on the backend.`
         );
       }
     },
@@ -97,6 +106,8 @@ export async function listPublicPlansAndSettings() {
       currency: settings?.currency ?? 'INR',
     },
     razorpayKeyId: env.RAZORPAY_KEY_ID || null,
+    demoMode: env.RAZORPAY_DEMO_MODE === 'true',
+    razorpayConfigured: Boolean(env.RAZORPAY_KEY_ID.trim() && env.RAZORPAY_KEY_SECRET.trim()),
   };
 }
 

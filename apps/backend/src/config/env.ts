@@ -51,10 +51,14 @@ const envSchema = z.object({
   ADMIN_EMAIL: z.string().optional().default(''),
   ADMIN_PASSWORD: z.string().optional().default(''),
 
-  RAZORPAY_KEY_ID: z.string().optional().default(''),
-  RAZORPAY_KEY_SECRET: z.string().optional().default(''),
-  RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),
-  RAZORPAY_DEMO_MODE: z.enum(['true', 'false']).optional().default('false'),
+  RAZORPAY_KEY_ID: z.string().optional().default('').transform((v) => v.trim()),
+  RAZORPAY_KEY_SECRET: z.string().optional().default('').transform((v) => v.trim()),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional().default('').transform((v) => v.trim()),
+  RAZORPAY_DEMO_MODE: z
+    .string()
+    .optional()
+    .default('false')
+    .transform((v) => (v.trim().toLowerCase() === 'true' ? 'true' : 'false')),
 
   STORAGE_PROVIDER: z.enum(['local', 's3', 'cloudinary']).default('local'),
   LOCAL_UPLOAD_DIR: z.string().default('uploads'),
